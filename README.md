@@ -35,7 +35,7 @@ appear on screen, with a translation in parentheses.
 ### From a release
 
 Download `WorkClean-<version>.dmg` from the
-[latest release](https://github.com/samucars/workcleaner/releases/latest).
+[latest release](https://github.com/samucars/workclean/releases/latest).
 Each release also has a `.sha256` file; to check the download:
 `shasum -a 256 -c WorkClean-<version>.dmg.sha256`.
 
@@ -259,8 +259,8 @@ You only need Apple's Command Line Tools (`xcode-select --install`). Xcode
 isn't required.
 
 ```sh
-git clone https://github.com/samucars/workcleaner.git
-cd workcleaner
+git clone https://github.com/samucars/workclean.git
+cd workclean
 ./scripts/build-app.sh    # build/WorkClean.app, with the workclean command inside
 ./scripts/make-dmg.sh     # build/WorkClean-<version>.dmg
 ./scripts/test.sh         # core and command tests
