@@ -63,6 +63,7 @@ public enum Fmt {
 }
 
 public enum WorkClean {
-    /// Version shown by both front ends.
-    public static let version = "0.1.0"
+    /// Version shown by both front ends. Local builds say "0.0.0-dev"; the
+    /// release workflow writes the number of the release it builds here.
+    public static let version = "0.0.0-dev"
 }

@@ -329,22 +329,32 @@ Bug reports, ideas and pull requests are welcome.
   (`Sources/WorkCleanCore/Localization.swift`). Keep labels short and say
   plainly what will happen.
 
-Every pull request runs the tests and builds the app on GitHub Actions.
+Every pull request runs the tests and builds the app on GitHub Actions, and
+merges by itself once they pass (auto-merge). Give it a title such as
+`feat: …` or `fix: …`: see [Releasing](#releasing).
 Dependabot keeps the workflow actions up to date.
 
 ### Releasing
 
-Releases are built by GitHub Actions, not on a maintainer's Mac:
+Releases are automatic. Changes reach `main` through pull requests that are
+squash-merged, so each PR title becomes one commit on `main`, and that title
+decides the release:
 
-1. Bump `version` in `Sources/WorkCleanCore/Format.swift` and merge it into
-   `main`.
-2. Tag that commit and push the tag:
+| PR title | Release |
+| --- | --- |
+| `feat: …` | minor: 0.2.0 → 0.3.0 |
+| `fix: …`, `perf: …` | patch: 0.2.0 → 0.2.1 |
+| `feat!: …`, or a `BREAKING CHANGE:` line in the body | major: 0.2.0 → 1.0.0 |
+| `docs:`, `ci:`, `build:`, `chore:`, `refactor:`, `test:`, `style:` | none |
 
-   ```sh
-   git tag v0.2.0
-   git push origin v0.2.0
-   ```
+A scope is fine (`fix(bar): …`). The [PR title check](.github/workflows/pr-title.yml)
+refuses any other shape.
 
-The [release workflow](.github/workflows/release.yml) checks that the tag
-matches the version, runs the tests, builds the DMG and publishes it with its
-checksum and generated release notes.
+On every push to `main`, the [release workflow](.github/workflows/release.yml)
+runs [`scripts/next-version.sh`](scripts/next-version.sh). If there is
+something to release, it runs the tests, builds the DMG with that version,
+and publishes the tag `vX.Y.Z` and the GitHub release, with the checksum and
+generated release notes. The tag is the source of truth for the version:
+`Format.swift` says `0.0.0-dev` in the repository, and the workflow writes
+the real number there only in the copy it builds. To see what the next
+release would be, run `scripts/next-version.sh`.
