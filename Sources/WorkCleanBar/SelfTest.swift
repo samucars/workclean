@@ -9,9 +9,18 @@ import WorkCleanCore
 ///
 /// Steps: `scan`, `wait` (until idle), `open`, `close`, `sleep:<s>`,
 /// `toggle:<group name | end of an item id | kind|end of id>`,
-/// `press:<button id>`, `key:<esc|cmd-w|cmd-q>`, `menu:<start of title>`,
+/// `press:<button id>` (select-suggested, select-safe, select-none, clean,
+/// scan-header, menu; in panes cancel, confirm, done, scan),
+/// `key:<esc|cmd-w|cmd-q>`, `menu:<start of title>`,
 /// `shot:<name>` (PNG of the popover), `dump:<name>` (JSON of what is shown),
-/// `mem:<label>`, `install-cli`, `quit`.
+/// `mem:<label>`, `peak:<label>` (highest footprint sampled since the last
+/// `peak`), `scroll` (the list to the end and back, drawing on the way),
+/// `scroll:<y>` (the list to y and left there),
+/// `cycles:<n>` (open and close n times), `appearance:<light|dark|hc-light|hc-dark|system>`,
+/// `win:<label>` (popover window frame), `wshot:<name>` (PNG of the popover
+/// window as composited, arrow included), `fake:<scanning:d:t | verifying:d:t |
+/// deleting:i:n:path | idle | result-ok | result-fail | error>` (shows a state
+/// without running a helper, for screenshots), `install-cli`, `quit`.
 ///
 /// Rows get real mouse events and buttons `performClick`, so everything goes
 /// through the normal code. Confirming anything is refused unless the
@@ -22,6 +31,8 @@ final class SelfTest {
     private let output: URL
     private var steps: [String]
     private var timer: Timer?
+    private var sampler: Timer?
+    private var peak: Int64 = 0
 
     init?(app: AppController) {
         let environment = ProcessInfo.processInfo.environment
@@ -48,12 +59,17 @@ final class SelfTest {
 
     func start() {
         log("self-test: \(steps.count) steps, fixture=\(Self.pointsAtFixture)")
+        sampler = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.sample() }
         next(after: 0.5)
     }
 
     private func log(_ text: String) {
         print(text)
         fflush(stdout)
+    }
+
+    private func sample() {
+        peak = max(peak, Self.footprint())
     }
 
     private func next(after delay: TimeInterval = 0.25) {
@@ -104,8 +120,32 @@ final class SelfTest {
             NSApp.sendAction(action, to: item.target, from: item)
         case "mem":
             log(String(format: "mem %@ footprint %.1f MB", argument, Double(Self.footprint()) / 1_000_000))
+        case "peak":
+            sample()
+            log(String(format: "mem %@ peak %.1f MB", argument, Double(peak) / 1_000_000))
+            peak = 0
+        case "scroll":
+            scroll(to: Double(argument).map { CGFloat($0) })
+        case "cycles":
+            let count = Int(argument) ?? 20
+            steps.insert(contentsOf: Array(repeating: ["open", "sleep:0.3", "close", "sleep:0.3"], count: count).flatMap { $0 }, at: 0)
+        case "appearance":
+            let names: [String: NSAppearance.Name] = [
+                "light": .aqua, "dark": .darkAqua,
+                "hc-light": .accessibilityHighContrastAqua, "hc-dark": .accessibilityHighContrastDarkAqua,
+            ]
+            NSApp.appearance = names[argument].flatMap { NSAppearance(named: $0) }
+        case "fake":
+            fake(argument)
+        case "win":
+            let window = app.popoverController?.view.window
+            log("win \(argument): window \(window.map { NSStringFromRect($0.frame) } ?? "none") "
+                + "content \(window?.contentView.map { NSStringFromRect($0.frame) } ?? "none") "
+                + "app windows \(NSApp.windows.map { "\(type(of: $0))" })")
         case "shot":
             shot(argument)
+        case "wshot":
+            windowShot(argument)
         case "dump":
             dump(argument)
         case "install-cli":
@@ -133,6 +173,62 @@ final class SelfTest {
                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { fail("no event") }
             window.sendEvent(event)
         }
+    }
+
+    private func fake(_ argument: String) {
+        let parts = argument.split(separator: ":", maxSplits: 3).map(String.init)
+        func number(_ index: Int) -> Int { index < parts.count ? Int(parts[index]) ?? 0 : 0 }
+        func outcome(_ title: String, ok: Bool, freed: Int64, message: String? = nil) -> CleanResult.Outcome {
+            .init(id: title, title: title, path: "/tmp/" + title, ok: ok, freed: freed, message: message)
+        }
+        switch parts.first ?? "" {
+        case "scanning": app.showStateForSelfTest(.scanning(done: number(1), total: number(2)))
+        case "verifying": app.showStateForSelfTest(.verifying(done: number(1), total: number(2)))
+        case "deleting":
+            app.showStateForSelfTest(.deleting(index: number(1), count: number(2), path: parts.count > 3 ? parts[3] : "/tmp/x"))
+        case "idle": app.showStateForSelfTest(.idle)
+        case "result-ok":
+            app.showStateForSelfTest(.idle, result: CleanResult(
+                outcomes: [outcome("node_modules", ok: true, freed: 3_400_000_000), outcome("feature/checkout", ok: true, freed: 1_200_000_000),
+                           outcome("npm", ok: true, freed: 1_600_000_000)],
+                freedBytes: 6_200_000_000, volumeFreeBefore: 32_000_000_000, volumeFreeAfter: 38_100_000_000))
+        case "result-fail":
+            app.showStateForSelfTest(.idle, result: CleanResult(
+                outcomes: [outcome("node_modules", ok: true, freed: 3_400_000_000), outcome("npm", ok: true, freed: 1_600_000_000),
+                           outcome("fix/pagamento", ok: false, freed: 0, message: "mudou desde a varredura"),
+                           outcome("feature/checkout", ok: false, freed: 0, message: "permissão negada")],
+                freedBytes: 5_000_000_000, volumeFreeBefore: 32_000_000_000, volumeFreeAfter: 36_900_000_000))
+        case "error":
+            app.showStateForSelfTest(.idle, error: "A limpeza parou antes de terminar (código 9). "
+                + "Parte dos itens pode ter sido apagada; a nova varredura mostra o que restou.")
+        default: fail("unknown fake state \(argument)")
+        }
+    }
+
+    /// Scrolls the list to its end and back in small steps, drawing each one,
+    /// as a person reading the whole list would.
+    private func scroll(to target: CGFloat?) {
+        guard let root = app.popoverController?.view else { fail("popover is closed") }
+        func find(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, !scroll.isHiddenOrHasHiddenAncestor { return scroll }
+            for subview in view.subviews { if let found = find(subview) { return found } }
+            return nil
+        }
+        guard let scroll = find(root), let document = scroll.documentView else { fail("no list to scroll") }
+        let end = max(document.frame.height - scroll.contentView.bounds.height + scroll.contentInsets.bottom, 0)
+        if let target {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: min(target, end)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            root.window?.displayIfNeeded()
+            return log("scrolled to \(Int(min(target, end))) pt")
+        }
+        let positions = Array(stride(from: 0, through: end, by: 12)) + [end] + Array(stride(from: end, through: 0, by: -12)) + [0]
+        for y in positions {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            root.window?.displayIfNeeded()
+        }
+        log("scrolled \(Int(end)) pt")
     }
 
     /// A key press sent through the application, as the window server would send it: `esc`, `cmd-w`, `cmd-q`.
@@ -172,17 +268,33 @@ final class SelfTest {
         guard let view = app.popoverController?.view else { fail("popover is closed") }
         view.layoutSubtreeIfNeeded()
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fail("no bitmap") }
-        // The popover's translucent backing is not part of the view: paint a stand-in.
+        // The surface behind the content is a layer in the popover's frame view, not part of the view: paint it.
         if let context = NSGraphicsContext(bitmapImageRep: bitmap) {
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = context
             view.effectiveAppearance.performAsCurrentDrawingAppearance {
-                NSColor.windowBackgroundColor.setFill()
+                Theme.surface.setFill()
                 NSRect(x: 0, y: 0, width: bitmap.pixelsWide, height: bitmap.pixelsHigh).fill()
             }
             NSGraphicsContext.restoreGraphicsState()
         }
         view.cacheDisplay(in: view.bounds, to: bitmap)
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent(name + ".png"))
+    }
+
+    /// The popover window as the window server composited it (frame, arrow
+    /// and layers included). An app may capture its own windows without the
+    /// screen recording permission.
+    private func windowShot(_ name: String) {
+        guard let window = app.popoverController?.view.window else { fail("popover is closed") }
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { fail("no capture") }
+        let capture = unsafeBitCast(symbol, to: Capture.self)
+        // .null rect, .optionIncludingWindow, .boundsIgnoreFraming | .bestResolution
+        guard let image = capture(.null, 1 << 3, UInt32(window.windowNumber), (1 << 0) | (1 << 3))?.takeRetainedValue() else {
+            fail("capture failed")
+        }
+        let bitmap = NSBitmapImageRep(cgImage: image)
         try? bitmap.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent(name + ".png"))
     }
 

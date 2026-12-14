@@ -60,6 +60,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var timer: Timer?
     private var lastAttempt: Date?
     private var shownSymbol = ""
+    /// Keeps the open popover in the app's appearance (see `showPopover`).
+    private var appearanceObservation: NSKeyValueObservation?
     var selfTest: SelfTest?
 
     // MARK: - Life cycle
@@ -125,26 +127,38 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     // MARK: - Status item
 
+    /// Menu bar images, made once: the W at rest, the system's symbols while busy.
+    private static let idleImage = BrandMark.image(side: 18)
+    private static let scanningImage = templateSymbol("arrow.triangle.2.circlepath")
+    private static let cleaningImage = templateSymbol("trash")
+
+    private static func templateSymbol(_ name: String) -> NSImage? {
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        image?.isTemplate = true
+        return image
+    }
+
     private func updateStatusItem() {
         guard let button = statusItem.button else { return }
         let symbol: String
+        let image: NSImage?
         var tip: String
         switch activity {
         case .idle:
-            symbol = "bubbles.and.sparkles"
+            symbol = "workclean"
+            image = Self.idleImage
             tip = "WorkClean"
         case .scanning:
             symbol = "arrow.triangle.2.circlepath"
+            image = Self.scanningImage
             tip = "WorkClean · varrendo o disco…"
         case .verifying, .deleting:
             symbol = "trash"
+            image = Self.cleaningImage
             tip = "WorkClean · limpando…"
         }
         if symbol != shownSymbol {
             shownSymbol = symbol
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)
-                ?? NSImage(systemSymbolName: "sparkles", accessibilityDescription: tip)
-            image?.isTemplate = true
             button.image = image
         }
         var title = ""
@@ -189,6 +203,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // Stays open while a test drives it without the app being frontmost.
         popover.behavior = selfTest == nil ? .transient : .applicationDefined
         popover.animates = false
+        popover.contentSize = PopoverController.size
+        // A popover takes the appearance of the view it points at, and the
+        // menu bar's follows the wallpaper. The guide's surfaces follow the
+        // system (or the app) instead.
+        popover.appearance = NSApp.effectiveAppearance
+        appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak popover] app, _ in
+            popover?.appearance = app.effectiveAppearance
+        }
         popover.contentViewController = controller
         popover.delegate = self
         self.popover = popover
@@ -204,6 +226,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         // Nothing of the list stays in memory while it is not on screen.
+        appearanceObservation = nil
         popover?.contentViewController = nil
         popover = nil
         popoverController = nil
@@ -453,6 +476,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popoverController?.reload()
         // Refresh: the full picture again, at the pace of an automatic scan.
         startScan(automatic: true)
+    }
+
+    /// Self-test only: puts the app in a state without running a helper, so
+    /// progress and result screens can be checked. Does nothing otherwise.
+    func showStateForSelfTest(_ new: Activity, result: CleanResult? = nil, error: String? = nil) {
+        guard selfTest != nil else { return }
+        lastClean = result
+        cleanError = error
+        setActivity(new)
+        popoverController?.reload()
     }
 
     func dismissCleanResult() {

@@ -21,11 +21,12 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/pt-BR.lproj"
 cp "$bin/WorkCleanBar" "$bin/workclean" "$app/Contents/MacOS/"
 strip -rSTx "$app/Contents/MacOS/WorkCleanBar" "$app/Contents/MacOS/workclean"
 
-echo "==> Drawing the icon"
+echo "==> Making the icon"
+# Only the .icns goes into the app; the source artwork stays in assets/.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 swiftc -O -o "$work/make-icon" scripts/make-icon.swift
-"$work/make-icon" "$work/AppIcon.iconset"
+"$work/make-icon" assets/AppIcon-1024.png "$work/AppIcon.iconset"
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 
 cat > "$app/Contents/Info.plist" <<PLIST

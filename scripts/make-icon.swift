@@ -1,78 +1,76 @@
-// Draws the app icon and writes an .iconset folder for `iconutil`.
-// Usage: make-icon <output.iconset>
+// Downscales the brand guide's app icon into an .iconset folder for `iconutil`.
+// Usage: make-icon <AppIcon-1024.png> <output.iconset>
+//
+// The artwork (assets/AppIcon-1024.png) already has the macOS grid, margin
+// and shadow baked in, so it is only resized: halving step by step from 1024
+// pixels with high-quality interpolation, which keeps the small sizes sharper
+// than one big jump.
 import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// A four-pointed sparkle centred at `center`.
-func sparkle(in context: CGContext, center: CGPoint, radius: CGFloat) {
-    let waist = radius * 0.16
-    let path = CGMutablePath()
-    path.move(to: CGPoint(x: center.x, y: center.y + radius))
-    for quarter in 1...4 {
-        let angle = CGFloat(quarter) * .pi / 2 + .pi / 2
-        let tip = CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
-        let middle = angle - .pi / 4
-        let control = CGPoint(x: center.x + cos(middle) * waist, y: center.y + sin(middle) * waist)
-        path.addQuadCurve(to: tip, control: control)
-    }
-    path.closeSubpath()
-    context.addPath(path)
-    context.fillPath()
+// Which images go in, and why. The guide budgets about 197 KB for the icon
+// (plus the W glyph, which here is code and costs nothing). Measured PNG sizes:
+// 16 px 0.8 KB, 32 px 2 KB, 64 px 5.5 KB, 128 px 16 KB, 256 px 49 KB,
+// 512 px 148 KB, 1024 px 286 KB. ImageIO already tries every PNG filter, so
+// only leaving images out makes the file smaller, and iconutil stores the same
+// pixel size twice when two slots share it (128@2x and 256 are both 256 px).
+// So: every small size Finder, Spotlight and menus ask for, plus one 512-pixel
+// image for large Finder and Launchpad icons (about 175 KB in all). The system
+// derives 256 pixels from 512 and 1024 pixels would almost double the file.
+let slots: [(name: String, pixels: Int)] = [
+    ("icon_16x16", 16), ("icon_16x16@2x", 32),
+    ("icon_32x32", 32), ("icon_32x32@2x", 64),
+    ("icon_128x128", 128),
+    ("icon_256x256@2x", 512),
+]
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data("make-icon: \(message)\n".utf8))
+    exit(1)
 }
 
-func icon(pixels: Int) -> CGImage {
-    let size = CGFloat(pixels)
-    let space = CGColorSpace(name: CGColorSpace.sRGB)!
-    let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
-                            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    // The usual macOS shape: a rounded square with a margin around it.
-    let inset = size * 0.1
-    let tile = CGRect(x: inset, y: inset, width: size - 2 * inset, height: size - 2 * inset)
-    let shape = CGPath(roundedRect: tile, cornerWidth: tile.width * 0.225, cornerHeight: tile.width * 0.225, transform: nil)
-
-    context.saveGState()
-    context.setShadow(offset: CGSize(width: 0, height: -size * 0.012), blur: size * 0.03,
-                      color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.3))
-    context.addPath(shape)
-    context.setFillColor(CGColor(srgbRed: 0.1, green: 0.5, blue: 0.8, alpha: 1))
-    context.fillPath()
-    context.restoreGState()
-
-    context.saveGState()
-    context.addPath(shape)
-    context.clip()
-    let colors = [CGColor(srgbRed: 0.20, green: 0.80, blue: 0.72, alpha: 1),
-                  CGColor(srgbRed: 0.11, green: 0.42, blue: 0.88, alpha: 1)] as CFArray
-    let gradient = CGGradient(colorsSpace: space, colors: colors, locations: [0, 1])!
-    context.drawLinearGradient(gradient, start: CGPoint(x: tile.minX, y: tile.maxY),
-                               end: CGPoint(x: tile.maxX, y: tile.minY), options: [])
-    context.restoreGState()
-
-    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
-    sparkle(in: context, center: CGPoint(x: size * 0.45, y: size * 0.46), radius: size * 0.27)
-    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.9))
-    sparkle(in: context, center: CGPoint(x: size * 0.71, y: size * 0.70), radius: size * 0.11)
-    sparkle(in: context, center: CGPoint(x: size * 0.72, y: size * 0.30), radius: size * 0.065)
-    return context.makeImage()!
+func resized(_ image: CGImage, to pixels: Int) -> CGImage {
+    let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    guard let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { fail("could not make a \(pixels)-pixel canvas") }
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+    guard let result = context.makeImage() else { fail("could not resize to \(pixels) pixels") }
+    return result
 }
 
-guard CommandLine.arguments.count == 2 else {
-    FileHandle.standardError.write(Data("usage: make-icon <output.iconset>\n".utf8))
+guard CommandLine.arguments.count == 3 else {
+    FileHandle.standardError.write(Data("usage: make-icon <AppIcon-1024.png> <output.iconset>\n".utf8))
     exit(2)
 }
-let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+let sourceURL = URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL
+guard let source = CGImageSourceCreateWithURL(sourceURL, nil),
+      let artwork = CGImageSourceCreateImageAtIndex(source, 0, nil),
+      artwork.width == artwork.height, artwork.width >= 512
+else { fail("\(CommandLine.arguments[1]) is not a square image of at least 512 pixels") }
+
+let folder = URL(fileURLWithPath: CommandLine.arguments[2])
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-// Up to 512 pixels: the 1024-pixel image alone would double the size of the app.
-for points in [16, 32, 128, 256] {
-    for scale in [1, 2] {
-        let name = "icon_\(points)x\(points)\(scale == 2 ? "@2x" : "").png"
-        let url = folder.appendingPathComponent(name) as CFURL
-        guard let destination = CGImageDestinationCreateWithURL(url, UTType.png.identifier as CFString, 1, nil) else {
-            exit(1)
-        }
-        CGImageDestinationAddImage(destination, icon(pixels: points * scale), nil)
-        guard CGImageDestinationFinalize(destination) else { exit(1) }
+
+// Every size from the next larger one: 512 from the artwork, then 256, ... 16.
+var bySize: [Int: CGImage] = [:]
+var current = artwork
+var pixels = 512
+while pixels >= 16 {
+    current = resized(current, to: pixels)
+    bySize[pixels] = current
+    pixels /= 2
+}
+
+for slot in slots {
+    guard let image = bySize[slot.pixels] else { fail("no \(slot.pixels)-pixel image") }
+    let url = folder.appendingPathComponent(slot.name + ".png") as CFURL
+    guard let destination = CGImageDestinationCreateWithURL(url, UTType.png.identifier as CFString, 1, nil) else {
+        fail("could not write \(slot.name).png")
     }
+    CGImageDestinationAddImage(destination, image, nil)
+    guard CGImageDestinationFinalize(destination) else { fail("could not write \(slot.name).png") }
 }
