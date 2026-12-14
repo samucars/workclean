@@ -1,0 +1,46 @@
+# Pushing a tag such as v0.2.0 builds the DMG and publishes it as a GitHub
+# release. The tag must match the version in Sources/WorkCleanCore/Format.swift.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches the version
+        run: |
+          version=$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/WorkCleanCore/Format.swift)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Format.swift"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: scripts/test.sh
+
+      - name: Build the DMG
+        run: scripts/make-dmg.sh
+
+      - name: Write the checksum
+        working-directory: build
+        run: shasum -a 256 "WorkClean-$VERSION.dmg" > "WorkClean-$VERSION.dmg.sha256"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "build/WorkClean-$VERSION.dmg" \
+            "build/WorkClean-$VERSION.dmg.sha256" \
+            --title "WorkClean $VERSION" \
+            --generate-notes \
+            --verify-tag

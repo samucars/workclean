@@ -34,6 +34,11 @@ appear on screen, with a translation in parentheses.
 
 ### From a release
 
+Download `WorkClean-<version>.dmg` from the
+[latest release](https://github.com/samucars/workcleaner/releases/latest).
+Each release also has a `.sha256` file; to check the download:
+`shasum -a 256 -c WorkClean-<version>.dmg.sha256`.
+
 1. Open `WorkClean-<version>.dmg` and drag **WorkClean** to **Applications**.
 2. Open WorkClean from the Applications folder. It has no Dock icon; it
    appears in the menu bar.
@@ -315,3 +320,23 @@ Bug reports, ideas and pull requests are welcome.
   lives while the window is closed, explain why in the pull request.
 - **Interface text** is in Portuguese and uses sentence case. Keep new labels
   short and say plainly what will happen.
+
+Every pull request runs the tests and builds the app on GitHub Actions.
+Dependabot keeps the workflow actions up to date.
+
+### Releasing
+
+Releases are built by GitHub Actions, not on a maintainer's Mac:
+
+1. Bump `version` in `Sources/WorkCleanCore/Format.swift` and merge it into
+   `main`.
+2. Tag that commit and push the tag:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+The [release workflow](.github/workflows/release.yml) checks that the tag
+matches the version, runs the tests, builds the DMG and publishes it with its
+checksum and generated release notes.
