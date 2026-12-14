@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/AppIcon-1024.png" alt="WorkClean icon" width="128" height="128">
+</p>
+
 # WorkClean
 
 WorkClean finds and deletes the development clutter that fills up a Mac's
@@ -279,7 +283,7 @@ The app icon is generated from `assets/AppIcon-1024.png` by
 | `Sources/WorkCleanBar` | the menu bar app: window, list, colours (`Theme.swift`), logo (`BrandMark.swift`), helper process and self-test |
 | `Tests/WorkCleanCoreTests` | tests for the core and the command, with fixtures |
 | `scripts` | build, packaging, icon and fixture scripts |
-| `assets` | the source image for the app icon |
+| `assets` | the source image for the app icon and the GitHub social preview |
 
 ### Testing the app safely
 
