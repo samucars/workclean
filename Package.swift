@@ -7,5 +7,7 @@ let package = Package(
     targets: [
         // Scanning, accounting and cleaning. No AppKit, shared by both front ends.
         .target(name: "WorkCleanCore"),
+        // On-demand command line tool.
+        .executableTarget(name: "workclean", dependencies: ["WorkCleanCore"]),
     ]
 )
