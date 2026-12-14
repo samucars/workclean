@@ -39,15 +39,17 @@ enum CLIInstaller {
     /// - Parameter directory: fixed destination (`WORKCLEAN_CLI_DIR`, used by tests).
     static func install(into directory: String? = ProcessInfo.processInfo.environment["WORKCLEAN_CLI_DIR"],
                         path: [String]? = nil) -> (title: String, text: String, ok: Bool) {
-        let failed = "Não foi possível instalar o comando"
+        let failed = L("Não foi possível instalar o comando", "Could not install the command")
         guard let tool = bundledTool else {
-            return (failed, "O comando workclean não está dentro deste app.", false)
+            return (failed, L("O comando workclean não está dentro deste app.", "The workclean command is not inside this app."), false)
         }
         // A link into the disk image would break as soon as the image is ejected.
         let readOnly = (try? URL(fileURLWithPath: tool).resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly
         if tool.hasPrefix("/Volumes/") || readOnly == true {
-            return (failed, "O WorkClean está rodando direto da imagem de disco. Arraste-o para a pasta "
-                + "Aplicativos, abra-o de lá e tente de novo.", false)
+            return (failed, L("O WorkClean está rodando direto da imagem de disco. Arraste-o para a pasta "
+                                + "Aplicativos, abra-o de lá e tente de novo.",
+                              "WorkClean is running straight from the disk image. Drag it to the Applications "
+                                + "folder, open it from there and try again."), false)
         }
         let fm = FileManager.default
         let home = NSHomeDirectory()
@@ -61,31 +63,37 @@ enum CLIInstaller {
         do {
             try fm.createDirectory(atPath: target, withIntermediateDirectories: true)
         } catch {
-            return (failed, "Não deu para criar \(Fmt.tilde(target)): \(error.localizedDescription)", false)
+            return (failed, L("Não deu para criar ", "Could not create ") + "\(Fmt.tilde(target)): \(error.localizedDescription)", false)
         }
         let link = target + "/workclean"
         if let existing = try? fm.attributesOfItem(atPath: link) {
             // Only ever replace a link, never somebody's file.
             guard existing[.type] as? FileAttributeType == .typeSymbolicLink else {
-                return (failed, "Já existe um arquivo em \(Fmt.tilde(link)) que não é um atalho. "
-                    + "Ele não foi alterado; remova-o ou renomeie-o e tente de novo.", false)
+                return (failed, L("Já existe um arquivo em \(Fmt.tilde(link)) que não é um atalho. "
+                                    + "Ele não foi alterado; remova-o ou renomeie-o e tente de novo.",
+                                  "There is already a file at \(Fmt.tilde(link)) that is not a link. "
+                                    + "It was left alone; remove or rename it and try again."), false)
             }
             try? fm.removeItem(atPath: link)
         }
         do {
             try fm.createSymbolicLink(atPath: link, withDestinationPath: tool)
         } catch {
-            return (failed, "Não deu para criar o atalho em \(Fmt.tilde(link)): \(error.localizedDescription)", false)
+            return (failed, L("Não deu para criar o atalho em ", "Could not create the link at ") + "\(Fmt.tilde(link)): \(error.localizedDescription)", false)
         }
 
-        var text = "Atalho criado em \(Fmt.tilde(link)), apontando para o comando dentro do app.\n\n"
+        var text = L("Atalho criado em \(Fmt.tilde(link)), apontando para o comando dentro do app.\n\n",
+                     "Link created at \(Fmt.tilde(link)), pointing to the command inside the app.\n\n")
         if onPath.contains(target) {
-            text += "Essa pasta já está no seu PATH: abra uma janela nova do Terminal e rode “workclean --help”."
+            text += L("Essa pasta já está no seu PATH: abra uma janela nova do Terminal e rode “workclean --help”.",
+                      "That folder is already on your PATH: open a new Terminal window and run “workclean --help”.")
         } else {
-            text += "Essa pasta ainda não está no seu PATH. Acrescente esta linha ao ~/.zshrc e abra uma janela nova do Terminal:\n\n"
+            text += L("Essa pasta ainda não está no seu PATH. Acrescente esta linha ao ~/.zshrc e abra uma janela nova do Terminal:\n\n",
+                      "That folder is not on your PATH yet. Add this line to ~/.zshrc and open a new Terminal window:\n\n")
                 + "export PATH=\"\(target.hasPrefix(home) ? "$HOME" + target.dropFirst(home.count) : target):$PATH\""
         }
-        text += "\n\nSe você mover ou apagar o app, o atalho deixa de funcionar; instale de novo por este menu."
-        return ("Comando “workclean” instalado", text, true)
+        text += L("\n\nSe você mover ou apagar o app, o atalho deixa de funcionar; instale de novo por este menu.",
+                  "\n\nIf you move or delete the app, the link stops working; install it again from this menu.")
+        return (L("Comando “workclean” instalado", "“workclean” command installed"), text, true)
     }
 }

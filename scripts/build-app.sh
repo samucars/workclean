@@ -15,7 +15,7 @@ bin=$(swift build -c release --show-bin-path)
 
 app=build/WorkClean.app
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/pt-BR.lproj"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 # The tool sits beside the app's executable; the app links it into the PATH on request.
 cp "$bin/WorkCleanBar" "$bin/workclean" "$app/Contents/MacOS/"
@@ -34,7 +34,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDevelopmentRegion</key><string>pt-BR</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleDisplayName</key><string>WorkClean</string>
     <key>CFBundleExecutable</key><string>WorkCleanBar</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -52,8 +52,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Having a Portuguese localization makes the system's own texts (alerts, menus) come up in Portuguese.
-printf '"CFBundleDisplayName" = "WorkClean";\n' > "$app/Contents/Resources/pt-BR.lproj/InfoPlist.strings"
+# The app's own texts follow the system language (Sources/WorkCleanCore/Localization.swift).
+# Declaring the same localizations makes the system's texts (alert buttons,
+# menus) match them: Portuguese for a Portuguese system, English otherwise.
+for language in en pt pt-BR; do
+    mkdir -p "$app/Contents/Resources/$language.lproj"
+    printf '"CFBundleDisplayName" = "WorkClean";\n' > "$app/Contents/Resources/$language.lproj/InfoPlist.strings"
+done
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
 echo "==> Signing (ad hoc)"

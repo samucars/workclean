@@ -22,7 +22,7 @@ enum Helper {
         case "scan": scan(Array(arguments.dropFirst()))
         case "clean": clean()
         default:
-            emit("ERR modo desconhecido")
+            emit("ERR " + L("modo desconhecido", "unknown mode"))
             exit(2)
         }
     }
@@ -70,13 +70,13 @@ enum Helper {
         scanner.progress = progressReporter()
         let result = scanner.scan()
         guard !result.cancelled else {
-            emit("ERR cancelada")
+            emit("ERR " + L("cancelada", "cancelled"))
             exit(1)
         }
         do {
             try ScanSnapshot(result).save(to: out)
         } catch {
-            emit("ERR não foi possível gravar o resultado: \(error.localizedDescription)")
+            emit("ERR " + L("não foi possível gravar o resultado: ", "could not save the result: ") + error.localizedDescription)
             exit(1)
         }
         emit("OK")
@@ -90,7 +90,7 @@ enum Helper {
     private static func clean() -> Never {
         let input = FileHandle.standardInput.readDataToEndOfFile()
         guard let request = try? JSONDecoder().decode(CleanRequest.self, from: input) else {
-            emit("ERR pedido ilegível")
+            emit("ERR " + L("pedido ilegível", "unreadable request"))
             exit(2)
         }
 
@@ -121,17 +121,17 @@ enum Helper {
                                            ok: false, freed: 0, message: message)
             }
             guard let item = scan.item(id: target.id) else {
-                refuse("não foi encontrado ao conferir de novo (já apagado ou movido?)")
+                refuse(L("não foi encontrado ao conferir de novo (já apagado ou movido?)", "not found when checked again (already deleted or moved?)"))
                 continue
             }
             switch item.risk {
             case .safe: safe.append(item.id)
-            case .blocked: refuse("está trancada (git worktree lock)")
+            case .blocked: refuse(Cleaner.lockedMessage)
             case .caution:
                 if accepted.contains(item.id) {
                     risky.append(item.id)
                 } else {
-                    refuse("mudou desde a varredura: " + item.notes.joined(separator: ", "))
+                    refuse(L("mudou desde a varredura: ", "changed since the scan: ") + item.notes.joined(separator: ", "))
                 }
             }
         }
@@ -164,7 +164,7 @@ enum Helper {
         result.volumeFreeBefore = before ?? result.volumeFreeAfter
 
         guard let data = try? JSONEncoder().encode(result) else {
-            emit("ERR resultado ilegível")
+            emit("ERR " + L("resultado ilegível", "unreadable result"))
             exit(1)
         }
         emit("R " + String(decoding: data, as: UTF8.self))

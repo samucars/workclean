@@ -5,25 +5,50 @@ import Testing
 
 @Suite struct FormatTests {
     @Test func bytesUseDecimalUnits() {
-        #expect(Fmt.bytes(0) == "0 B")
-        #expect(Fmt.bytes(512) == "512 B")
-        #expect(Fmt.bytes(12_400) == "12 KB")
-        #expect(Fmt.bytes(3_400_000) == "3,4 MB")
-        #expect(Fmt.bytes(250_000_000) == "250 MB")
-        #expect(Fmt.bytes(1_250_000_000) == "1,25 GB")
-        #expect(Fmt.bytes(42_700_000_000) == "42,7 GB")
-        #expect(Fmt.bytes(-5) == "0 B")
+        func bytes(_ value: Int64) -> String { Fmt.bytes(value, in: .portuguese) }
+        #expect(bytes(0) == "0 B")
+        #expect(bytes(512) == "512 B")
+        #expect(bytes(12_400) == "12 KB")
+        #expect(bytes(3_400_000) == "3,4 MB")
+        #expect(bytes(250_000_000) == "250 MB")
+        #expect(bytes(1_250_000_000) == "1,25 GB")
+        #expect(bytes(42_700_000_000) == "42,7 GB")
+        #expect(bytes(-5) == "0 B")
+        #expect(Fmt.bytes(3_400_000, in: .english) == "3.4 MB")
+        #expect(Fmt.bytes(1_250_000_000, in: .english) == "1.25 GB")
     }
 
     @Test func agesAreReadable() {
         let now = Date()
-        func ago(_ days: Double) -> String { Fmt.age(now.addingTimeInterval(-days * 86_400), now: now) }
+        func ago(_ days: Double, _ language: Language = .portuguese) -> String {
+            Fmt.age(now.addingTimeInterval(-days * 86_400), now: now, in: language)
+        }
         #expect(ago(0.2) == "hoje")
         #expect(ago(1.5) == "há 1 dia")
         #expect(ago(5) == "há 5 dias")
         #expect(ago(21) == "há 3 semanas")
         #expect(ago(90) == "há 3 meses")
         #expect(ago(800) == "há 2 anos")
+        #expect(ago(0.2, .english) == "today")
+        #expect(ago(1.5, .english) == "1 day ago")
+        #expect(ago(5, .english) == "5 days ago")
+        #expect(ago(21, .english) == "3 weeks ago")
+        #expect(ago(7, .english) == "7 days ago")
+        #expect(ago(14, .english) == "2 weeks ago")
+        #expect(ago(90, .english) == "3 months ago")
+        #expect(ago(800, .english) == "2 years ago")
+    }
+
+    @Test func languageFollowsTheSystem() {
+        #expect(Language.resolve(override: nil, preferred: ["pt-BR", "en-US"]) == .portuguese)
+        #expect(Language.resolve(override: nil, preferred: ["pt-PT"]) == .portuguese)
+        #expect(Language.resolve(override: nil, preferred: ["en-US", "pt-BR"]) == .english)
+        #expect(Language.resolve(override: nil, preferred: ["es-ES", "pt-BR"]) == .english)
+        #expect(Language.resolve(override: nil, preferred: ["de"]) == .english)
+        #expect(Language.resolve(override: nil, preferred: []) == .english)
+        #expect(Language.resolve(override: "en", preferred: ["pt-BR"]) == .english)
+        #expect(Language.resolve(override: "pt_BR", preferred: ["en"]) == .portuguese)
+        #expect(Language.resolve(override: "xx", preferred: ["pt-BR"]) == .portuguese)
     }
 
     @Test func sizesAreParsed() {

@@ -195,12 +195,14 @@ final class SelfTest {
         case "result-fail":
             app.showStateForSelfTest(.idle, result: CleanResult(
                 outcomes: [outcome("node_modules", ok: true, freed: 3_400_000_000), outcome("npm", ok: true, freed: 1_600_000_000),
-                           outcome("fix/pagamento", ok: false, freed: 0, message: "mudou desde a varredura"),
-                           outcome("feature/checkout", ok: false, freed: 0, message: "permissão negada")],
+                           outcome("fix/pagamento", ok: false, freed: 0, message: L("mudou desde a varredura", "changed since the scan")),
+                           outcome("feature/checkout", ok: false, freed: 0, message: L("permissão negada", "permission denied"))],
                 freedBytes: 5_000_000_000, volumeFreeBefore: 32_000_000_000, volumeFreeAfter: 36_900_000_000))
         case "error":
-            app.showStateForSelfTest(.idle, error: "A limpeza parou antes de terminar (código 9). "
-                + "Parte dos itens pode ter sido apagada; a nova varredura mostra o que restou.")
+            app.showStateForSelfTest(.idle, error: L("A limpeza parou antes de terminar (código 9). "
+                + "Parte dos itens pode ter sido apagada; a nova varredura mostra o que restou.",
+                "The cleaning stopped before finishing (code 9). "
+                + "Some items may have been deleted; the new scan shows what is left."))
         default: fail("unknown fake state \(argument)")
         }
     }
@@ -308,7 +310,7 @@ final class SelfTest {
             "selection": app.selection.sorted(),
             "acknowledged": app.acknowledged.sorted(),
             "menu": app.makeMenu().items.map { item in
-                item.isSeparatorItem ? "—" : "\(item.state == .on ? "✓ " : "")\(item.title)\(item.isEnabled ? "" : " (desativado)")"
+                item.isSeparatorItem ? "—" : "\(item.state == .on ? "✓ " : "")\(item.title)\(item.isEnabled ? "" : " (disabled)")"
             },
         ]
         if let summary = app.summary {

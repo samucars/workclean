@@ -19,8 +19,9 @@ rules:
 WorkClean is written in Swift and uses AppKit only, with no third-party
 dependencies. It needs macOS 13 or later on Apple Silicon.
 
-The app's interface is in Portuguese. Below, labels are quoted the way they
-appear on screen, with a translation in parentheses.
+The app and the command speak English or Portuguese: Portuguese when the
+system's preferred language is Portuguese, English otherwise. Below, labels
+are quoted in English, with the Portuguese label in parentheses.
 
 ## Contents
 
@@ -47,12 +48,12 @@ Each release also has a `.sha256` file; to check the download:
 2. Open WorkClean from the Applications folder. It has no Dock icon; it
    appears in the menu bar.
 3. To get the Terminal command too, click the icon, then **…** ›
-   **Instalar o comando “workclean” no Terminal…** (Install the “workclean”
-   command in Terminal…). The app puts a symbolic link in a folder that needs
+   **Install the “workclean” command in Terminal…** (Instalar o comando
+   “workclean” no Terminal…). The app puts a symbolic link in a folder that needs
    no password: one already on your `PATH` if there is one, otherwise
    `~/.local/bin`. It tells you where the link went, and what to do if that
    folder isn't on your `PATH`.
-4. Optional: **…** › **Abrir ao iniciar a sessão** (Open at login).
+4. Optional: **…** › **Open at login** (Abrir ao iniciar a sessão).
 
 ### Gatekeeper warning
 
@@ -79,20 +80,20 @@ See [Building from source](#building-from-source).
 - A click opens the window. At the top, a bar shows the disk: purple for what
   can be freed without risk, grey for the rest of the used space, light for
   free space.
-- The list below is grouped by repository, then “Projetos sem git” (projects
-  without git) and “Caches de ferramentas” (tool caches). Items are sorted
+- The list below is grouped by repository, then “Projects without git”
+  (Projetos sem git) and “Tool caches” (Caches de ferramentas). Items are sorted
   largest first and show their size and age. Right-clicking the menu bar
   icon, or the **…** button, opens the menu: scan now, open at login, install the command, open
   the configuration file, quit.
 - Only **suggested** items start checked: risk-free items that have been idle
-  for `staleDays` days (14 by default). That is why “Selecionado” (Selected)
-  is usually smaller than the number in the menu bar. The **Sugeridos**
-  (Suggested), **Tudo sem risco** (All risk-free) and **Nada** (None) buttons
+  for `staleDays` days (14 by default). That is why the selected total at the
+  bottom is usually smaller than the number in the menu bar. The **Suggested**
+  (Sugeridos), **All safe** (Tudo sem risco) and **None** (Nada) buttons
   change the whole selection at once. Each group also has its own checkbox.
 - **Risky** worktrees show an orange triangle and say why they are risky.
   They never start checked, and checking one asks for confirmation first.
   **Locked** worktrees show a padlock and can't be checked.
-- **Limpar…** (Clean…) always asks before deleting. It says how many items
+- **Clean…** (Limpar…) always asks before deleting. It says how many items
   will go, how much space they free, and that the deletion is permanent. If
   worktrees are included, it also warns that files git ignores inside them
   (`.env`, builds) go too. Afterwards it shows what was freed, the free space
@@ -232,6 +233,7 @@ None of these are needed for normal use.
 | `WORKCLEAN_CONFIG` | app | Path to a configuration file to use instead of `~/.config/workclean/config.json`. The app also saves its last scan next to that file. Useful for testing against a fixture. |
 | `WORKCLEAN_SELFTEST` | app | Output folder for an automated run of the app. When set, the app performs the steps in `WORKCLEAN_SELFTEST_STEPS` and saves screenshots, memory readings and the window's state as JSON there. |
 | `WORKCLEAN_SELFTEST_STEPS` | app | The steps for that run, separated by `;`, for example `scan;wait;open;shot:list;quit`. All steps are listed at the top of `Sources/WorkCleanBar/SelfTest.swift`. |
+| `WORKCLEAN_LANG` | app and command | `pt` or `en`: the language to use instead of the system's. The tests set it to get predictable output. |
 | `WORKCLEAN_CLI_DIR` | app | Folder where “install the command” puts the `workclean` link, instead of choosing one. Used by tests. |
 | `CA_ACCEL_BACKING` | macOS (Core Animation) | Set to `0` by the app itself; you don't need to set it. See below. |
 
@@ -322,8 +324,10 @@ Bug reports, ideas and pull requests are welcome.
 - **Keep it light:** WorkClean has no third-party dependencies and the app
   uses AppKit only. Please keep it that way. If a change adds anything that
   lives while the window is closed, explain why in the pull request.
-- **Interface text** is in Portuguese and uses sentence case. Keep new labels
-  short and say plainly what will happen.
+- **Interface text** comes in Portuguese and English and uses sentence case.
+  Write every new text in both, side by side, with `L("português", "English")`
+  (`Sources/WorkCleanCore/Localization.swift`). Keep labels short and say
+  plainly what will happen.
 
 Every pull request runs the tests and builds the app on GitHub Actions.
 Dependabot keeps the workflow actions up to date.

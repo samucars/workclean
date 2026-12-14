@@ -1,31 +1,37 @@
 import Foundation
 
 public enum Fmt {
-    /// Decimal units, like Finder: "512 B", "12 KB", "3,4 MB", "1,25 GB".
-    public static func bytes(_ value: Int64) -> String {
+    /// Decimal units, like Finder: "512 B", "12 KB", "3,4 MB", "1,25 GB"
+    /// ("3.4 MB", "1.25 GB" in English).
+    public static func bytes(_ value: Int64, in language: Language = .current) -> String {
         let n = Double(max(value, 0))
         switch n {
         case ..<1_000: return "\(Int(n)) B"
         case ..<999_500: return "\(Int((n / 1_000).rounded())) KB"
-        case ..<999_950_000: return decimal(n / 1_000_000, digits: n < 99_950_000 ? 1 : 0) + " MB"
-        default: return decimal(n / 1_000_000_000, digits: n < 9_995_000_000 ? 2 : 1) + " GB"
+        case ..<999_950_000: return decimal(n / 1_000_000, digits: n < 99_950_000 ? 1 : 0, in: language) + " MB"
+        default: return decimal(n / 1_000_000_000, digits: n < 9_995_000_000 ? 2 : 1, in: language) + " GB"
         }
     }
 
-    private static func decimal(_ value: Double, digits: Int) -> String {
-        String(format: "%.\(digits)f", value).replacingOccurrences(of: ".", with: ",")
+    /// A number with a fixed count of decimals and the language's decimal separator.
+    public static func decimal(_ value: Double, digits: Int, in language: Language = .current) -> String {
+        let text = String(format: "%.\(digits)f", value)
+        return language == .portuguese ? text.replacingOccurrences(of: ".", with: ",") : text
     }
 
-    /// "hoje", "há 3 dias", "há 5 semanas", "há 4 meses", "há 2 anos".
-    public static func age(_ date: Date, now: Date = Date()) -> String {
+    /// "hoje", "há 3 dias", "há 5 semanas", "há 4 meses", "há 2 anos";
+    /// "today", "3 days ago"… in English.
+    public static func age(_ date: Date, now: Date = Date(), in language: Language = .current) -> String {
         let days = Int(now.timeIntervalSince(date) / 86_400)
+        func ago(_ n: Int, _ one: String, _ many: String) -> String {
+            language.text("há \(n) \(n == 1 ? one : many)", "\(n) \(n == 1 ? one : many) ago")
+        }
         switch days {
-        case ..<1: return "hoje"
-        case 1: return "há 1 dia"
-        case ..<14: return "há \(days) dias"
-        case ..<60: return "há \(days / 7) semanas"
-        case ..<730: return "há \(days / 30) meses"
-        default: return "há \(days / 365) anos"
+        case ..<1: return language.text("hoje", "today")
+        case ..<14: return ago(days, language.text("dia", "day"), language.text("dias", "days"))
+        case ..<60: return ago(days / 7, language.text("semana", "week"), language.text("semanas", "weeks"))
+        case ..<730: return ago(days / 30, language.text("mês", "month"), language.text("meses", "months"))
+        default: return ago(days / 365, language.text("ano", "year"), language.text("anos", "years"))
         }
     }
 
