@@ -64,13 +64,14 @@ struct CleanResult: Codable {
 }
 
 extension Fmt {
-    /// "agora há pouco", "há 12 min", "há 3 h", then the core's day-based wording.
+    /// "agora há pouco", "há 12 min", "há 3 h" ("just now", "12 min ago",
+    /// "3 h ago"), then the core's day-based wording.
     static func elapsed(since date: Date, now: Date = Date()) -> String {
         let seconds = now.timeIntervalSince(date)
         switch seconds {
-        case ..<90: return "agora há pouco"
-        case ..<3_600: return "há \(Int(seconds / 60)) min"
-        case ..<86_400: return "há \(Int(seconds / 3_600)) h"
+        case ..<90: return L("agora há pouco", "just now")
+        case ..<3_600: return L("há \(Int(seconds / 60)) min", "\(Int(seconds / 60)) min ago")
+        case ..<86_400: return L("há \(Int(seconds / 3_600)) h", "\(Int(seconds / 3_600)) h ago")
         default: return Fmt.age(date, now: now)
         }
     }

@@ -42,6 +42,9 @@ public final class Cleaner {
 
     private let scan: ScanResult
 
+    /// Why a locked worktree is refused.
+    public static let lockedMessage = L("está trancada (git worktree lock)", "is locked (git worktree lock)")
+
     public init(scan: ScanResult) {
         self.scan = scan
     }
@@ -60,7 +63,7 @@ public final class Cleaner {
                 items.append(item)
             } else {
                 report.outcomes.append(CleanOutcome(id: id, item: nil, ok: false, freedBytes: 0,
-                                                    message: "não veio desta varredura"))
+                                                    message: L("não veio desta varredura", "not from this scan")))
             }
         }
 
@@ -103,8 +106,8 @@ public final class Cleaner {
     }
 
     private func gitError(_ output: Git.Output?) -> String {
-        guard let output else { return "não foi possível executar o git" }
-        return output.stderr.split(whereSeparator: \.isNewline).last.map(String.init) ?? "git falhou (\(output.status))"
+        guard let output else { return L("não foi possível executar o git", "could not run git") }
+        return output.stderr.split(whereSeparator: \.isNewline).last.map(String.init) ?? L("git falhou (\(output.status))", "git failed (\(output.status))")
     }
 
     // MARK: - Worktrees
@@ -112,10 +115,10 @@ public final class Cleaner {
     /// Returns the reason it was not removed (nil on success) and a remark.
     private func removeWorktree(_ item: Item) -> (failure: String?, remark: String?) {
         guard let repository = item.repository, let state = item.worktree else {
-            return ("worktree sem repositório conhecido", nil)
+            return (L("worktree sem repositório conhecido", "worktree with no known repository"), nil)
         }
-        if item.risk == .blocked { return ("está trancada (git worktree lock)", nil) }
-        if item.isRisky, !allowLoss { return ("tem trabalho que seria perdido; exige liberação explícita", nil) }
+        if item.risk == .blocked { return (Self.lockedMessage, nil) }
+        if item.isRisky, !allowLoss { return (L("tem trabalho que seria perdido; exige liberação explícita", "has work that would be lost; needs explicit permission"), nil) }
 
         // The record is read again: git decides what this folder is, not the scan.
         let repo = Git.repository(gitDir: gitDirectory(of: repository))
@@ -123,24 +126,25 @@ public final class Cleaner {
               let record = Git.linkedWorktrees(of: repo).first(where: { $0.name == state.name }),
               record.exists, record.path == item.path else {
             // A main checkout has a `.git` folder and no record: it never gets here.
-            return ("não é mais uma worktree vinculada deste repositório", nil)
+            return (L("não é mais uma worktree vinculada deste repositório", "is no longer a linked worktree of this repository"), nil)
         }
-        if record.locked { return ("está trancada (git worktree lock)", nil) }
+        if record.locked { return (Self.lockedMessage, nil) }
 
         let status = Git.status(in: item.path)
         let dirty = status.map { $0.changed + $0.untracked }
         if !allowLoss {
-            guard let dirty else { return ("não foi possível confirmar se há alterações", nil) }
+            guard let dirty else { return (L("não foi possível confirmar se há alterações", "could not confirm whether there are changes"), nil) }
             guard dirty == 0 else {
-                return (Fmt.count(dirty, "arquivo alterado ou não rastreado", "arquivos alterados ou não rastreados"), nil)
+                return (Fmt.count(dirty, L("arquivo alterado ou não rastreado", "changed or untracked file"),
+                                  L("arquivos alterados ou não rastreados", "changed or untracked files")), nil)
             }
             guard let unsaved = Git.unsavedCommits(in: item.path, branch: record.branch) else {
-                return ("não foi possível confirmar se há commits só aqui", nil)
+                return (L("não foi possível confirmar se há commits só aqui", "could not confirm whether there are commits only here"), nil)
             }
             guard unsaved == 0 else {
-                return (Fmt.count(unsaved, "commit que só existe aqui", "commits que só existem aqui"), nil)
+                return (Fmt.count(unsaved, L("commit que só existe aqui", "commit that only exists here"), L("commits que só existem aqui", "commits that only exist here")), nil)
             }
-            guard !record.hasSubmodules else { return ("contém submódulos (o git só remove com --force)", nil) }
+            guard !record.hasSubmodules else { return (WorktreeNotes.submodules, nil) }
         }
 
         // Without --force git itself refuses a worktree that is not clean.
@@ -148,12 +152,12 @@ public final class Cleaner {
         let arguments = gitArguments(for: repository) + ["worktree", "remove"] + (force ? ["--force"] : []) + [item.path]
         let output = Git.run(arguments, timeout: 600)
         guard let output, output.ok else { return (gitError(output), nil) }
-        return (nil, record.branch.map { "a branch \($0) continua no repositório" })
+        return (nil, record.branch.map { L("a branch \($0) continua no repositório", "branch \($0) stays in the repository") })
     }
 
     /// Drops the records of worktrees whose folder is gone.
     private func dropRecords(_ item: Item) -> String? {
-        guard let repository = item.repository else { return "repositório desconhecido" }
+        guard let repository = item.repository else { return L("repositório desconhecido", "unknown repository") }
         let repo = Git.repository(gitDir: gitDirectory(of: repository))
         let records = Git.linkedWorktrees(of: repo)
         var errors: [String] = []
@@ -161,7 +165,8 @@ public final class Cleaner {
             // Already dropped by someone else: nothing left to do.
             guard let record = records.first(where: { $0.path == target }) else { continue }
             guard record.isSafelyStale else {
-                errors.append("a pasta \(Fmt.tilde(target)) voltou a existir ou o registro mudou")
+                errors.append(L("a pasta \(Fmt.tilde(target)) voltou a existir ou o registro mudou",
+                                 "the folder \(Fmt.tilde(target)) exists again or the record changed"))
                 continue
             }
             // With the folder gone, git only deletes its own record.
@@ -187,7 +192,7 @@ public final class Cleaner {
             let known = Set(CacheSpec.named(String(item.id.dropFirst("cache:".count)))?.existingPaths(home: scan.home) ?? [])
             allowed = known.contains
         case .worktree, .staleRecords:
-            return "tipo inesperado"
+            return L("tipo inesperado", "unexpected kind")
         }
 
         var errors: [String] = []
@@ -196,7 +201,7 @@ public final class Cleaner {
             guard Paths.exists(target) else { continue }
             // A real folder reached without crossing any symbolic link.
             guard target.hasPrefix("/"), Paths.isDirectory(target), Paths.canonical(target) == target, allowed(target) else {
-                errors.append("caminho recusado: \(Fmt.tilde(target))")
+                errors.append(L("caminho recusado: ", "path refused: ") + Fmt.tilde(target))
                 continue
             }
             if item.orphansOnly {
@@ -222,7 +227,7 @@ public final class Cleaner {
             rm.arguments = ["-rf", "--", path]
             rm.standardError = FileHandle.nullDevice
             if (try? rm.run()) != nil { rm.waitUntilExit() }
-            return Paths.exists(path) ? "não foi possível apagar \(Fmt.tilde(path)): \(error.localizedDescription)" : nil
+            return Paths.exists(path) ? L("não foi possível apagar ", "could not delete ") + "\(Fmt.tilde(path)): \(error.localizedDescription)" : nil
         }
     }
 

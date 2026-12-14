@@ -16,16 +16,18 @@ import Testing
         return package.appendingPathComponent(".build/debug/workclean").path
     }()
 
-    /// Runs the tool without a terminal and with the fixture as home folder.
-    /// Small findings are listed too (the fixtures are tiny) unless the
-    /// arguments say otherwise. A status of -1 means it could not be started.
-    func run(_ arguments: [String], in fixture: Fixture) -> Run {
+    /// Runs the tool without a terminal and with the fixture as home folder,
+    /// in Portuguese unless `language` says otherwise. Small findings are
+    /// listed too (the fixtures are tiny) unless the arguments say otherwise.
+    /// A status of -1 means it could not be started.
+    func run(_ arguments: [String], in fixture: Fixture, language: String = "pt") -> Run {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: Self.binary)
         process.arguments = (arguments.contains(fixture.work) ? ["--min-size", "0"] : []) + arguments
         var environment = ProcessInfo.processInfo.environment
         environment["HOME"] = fixture.home
         environment["CFFIXED_USER_HOME"] = fixture.home
+        environment["WORKCLEAN_LANG"] = language
         process.environment = environment
         process.currentDirectoryURL = URL(fileURLWithPath: fixture.root)
         let out = Pipe(), err = Pipe()
@@ -87,6 +89,22 @@ import Testing
         let version = run(["--version"], in: fixture)
         #expect(version.status == 0)
         #expect(version.output == "workclean \(WorkClean.version)\n")
+    }
+
+    @Test func speaksEnglishWhenAsked() throws {
+        let (fixture, _, _, _) = try populated()
+        let help = run(["--help"], in: fixture, language: "en")
+        #expect(help.output.contains("USAGE") && !help.output.contains("USO"))
+        let scan = run(["scan", fixture.work], in: fixture, language: "en")
+        #expect(scan.status == 0)
+        #expect(scan.output.contains("Worktrees (2 items)"))
+        #expect(scan.output.contains("Total reclaimable:"))
+        #expect(scan.output.contains("1 untracked file"))
+        let plan = run(["clean", fixture.work, "--all", "--dry-run"], in: fixture, language: "en")
+        #expect(plan.output.contains("Simulation (--dry-run)"))
+        #expect(plan.output.contains("with --include-risky: "))
+        let mistake = run(["--nope"], in: fixture, language: "en")
+        #expect(mistake.errors.contains("unknown option: --nope"))
     }
 
     @Test func mistakesExitWithTwo() throws {

@@ -97,10 +97,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard activity.isCleaning, selfTest == nil else { return .terminateNow }
         closePopover()
         let alert = NSAlert()
-        alert.messageText = "Há uma limpeza em andamento"
-        alert.informativeText = "Se você sair agora, a limpeza já iniciada continua até o fim, mas o resultado não será mostrado."
-        alert.addButton(withTitle: "Continuar aberto")
-        alert.addButton(withTitle: "Sair assim mesmo").keyEquivalent = ""
+        alert.messageText = L("Há uma limpeza em andamento", "A cleaning is in progress")
+        alert.informativeText = L("Se você sair agora, a limpeza já iniciada continua até o fim, mas o resultado não será mostrado.",
+                                  "If you quit now, the cleaning already started runs to the end, but its result will not be shown.")
+        alert.addButton(withTitle: L("Continuar aberto", "Keep open"))
+        alert.addButton(withTitle: L("Sair assim mesmo", "Quit anyway")).keyEquivalent = ""
         alert.buttons[0].keyEquivalent = "\u{1b}"
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
@@ -117,9 +118,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let main = NSMenu()
         let item = NSMenuItem()
         let menu = NSMenu(title: "WorkClean")
-        menu.addItem(withTitle: "Fechar", action: #selector(closePopover), keyEquivalent: "w").target = target
-        menu.addItem(withTitle: "Varrer agora", action: #selector(scanNow), keyEquivalent: "r").target = target
-        menu.addItem(withTitle: "Sair do WorkClean", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: L("Fechar", "Close"), action: #selector(closePopover), keyEquivalent: "w").target = target
+        menu.addItem(withTitle: L("Varrer agora", "Scan now"), action: #selector(scanNow), keyEquivalent: "r").target = target
+        menu.addItem(withTitle: L("Sair do WorkClean", "Quit WorkClean"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.submenu = menu
         main.addItem(item)
         return main
@@ -151,11 +152,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .scanning:
             symbol = "arrow.triangle.2.circlepath"
             image = Self.scanningImage
-            tip = "WorkClean · varrendo o disco…"
+            tip = L("WorkClean · varrendo o disco…", "WorkClean · scanning the disk…")
         case .verifying, .deleting:
             symbol = "trash"
             image = Self.cleaningImage
-            tip = "WorkClean · limpando…"
+            tip = L("WorkClean · limpando…", "WorkClean · cleaning…")
         }
         if symbol != shownSymbol {
             shownSymbol = symbol
@@ -166,8 +167,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if summary.safeBytes >= Self.quietBelowBytes { title = " " + Fmt.bytes(summary.safeBytes) }
             let time = DateFormatter.localizedString(from: summary.finishedAt, dateStyle: .short, timeStyle: .short)
             tip += summary.count == 0
-                ? "\nNada para limpar (varredura de \(time))"
-                : "\nAté \(Fmt.bytes(summary.safeBytes)) podem ser liberados sem risco (varredura de \(time))"
+                ? L("\nNada para limpar (varredura de \(time))", "\nNothing to clean (scan of \(time))")
+                : L("\nAté \(Fmt.bytes(summary.safeBytes)) podem ser liberados sem risco (varredura de \(time))",
+                    "\nUp to \(Fmt.bytes(summary.safeBytes)) can be freed safely (scan of \(time))")
         }
         if activity.isScanning, summary == nil { title = " …" }
         button.title = title
@@ -244,20 +246,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return item
         }
         if activity.isScanning {
-            _ = add("Cancelar a varredura", #selector(cancelScan))
+            _ = add(L("Cancelar a varredura", "Cancel the scan"), #selector(cancelScan))
         } else {
-            add("Varrer agora", #selector(scanNow), key: "r").isEnabled = activity == .idle
+            add(L("Varrer agora", "Scan now"), #selector(scanNow), key: "r").isEnabled = activity == .idle
         }
         menu.addItem(.separator())
-        let login = add("Abrir ao iniciar a sessão", #selector(toggleLoginItem))
+        let login = add(L("Abrir ao iniciar a sessão", "Open at login"), #selector(toggleLoginItem))
         login.isEnabled = LoginItem.isAvailable
         login.state = LoginItem.isEnabled ? .on : .off
-        let cli = add("Instalar o comando “workclean” no Terminal…", #selector(installCLI))
+        let cli = add(L("Instalar o comando “workclean” no Terminal…", "Install the “workclean” command in Terminal…"), #selector(installCLI))
         cli.isEnabled = CLIInstaller.bundledTool != nil
-        _ = add("Abrir o arquivo de configuração", #selector(openConfig))
+        _ = add(L("Abrir o arquivo de configuração", "Open the configuration file"), #selector(openConfig))
         menu.addItem(.separator())
         menu.addItem(withTitle: "WorkClean \(WorkClean.version)", action: nil, keyEquivalent: "").isEnabled = false
-        menu.addItem(withTitle: "Sair do WorkClean", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: L("Sair do WorkClean", "Quit WorkClean"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return menu
     }
 
@@ -446,7 +448,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.cleanEnded(result, status: status)
         })
         guard helper != nil else {
-            cleanError = "Não foi possível iniciar a limpeza. Nada foi apagado."
+            cleanError = L("Não foi possível iniciar a limpeza. Nada foi apagado.", "Could not start the cleaning. Nothing was deleted.")
             popoverController?.reload()
             return
         }
@@ -469,8 +471,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 adopt(snapshot)
             }
         } else {
-            cleanError = "A limpeza parou antes de terminar (código \(status)). "
-                + "Parte dos itens pode ter sido apagada; a nova varredura mostra o que restou."
+            cleanError = L("A limpeza parou antes de terminar (código \(status)). "
+                            + "Parte dos itens pode ter sido apagada; a nova varredura mostra o que restou.",
+                           "The cleaning stopped before finishing (code \(status)). "
+                            + "Some items may have been deleted; the new scan shows what is left.")
         }
         setActivity(.idle)
         popoverController?.reload()

@@ -72,9 +72,26 @@ enum Report {
         switch kind {
         case .worktree: return "Worktrees"
         case .dependencies: return "node_modules"
-        case .cache: return "Caches de ferramentas"
-        case .staleRecords: return "Registros de worktrees apagadas"
+        case .cache: return L("Caches de ferramentas", "Tool caches")
+        case .staleRecords: return L("Registros de worktrees apagadas", "Records of deleted worktrees")
         }
+    }
+
+    private static func itemCount(_ n: Int) -> String {
+        Fmt.count(n, "item", L("itens", "items"))
+    }
+
+    /// " em 3 itens" / " in 3 items".
+    private static func inItems(_ n: Int) -> String {
+        L(" em ", " in ") + itemCount(n)
+    }
+
+    private static func dayCount(_ n: Int) -> String {
+        Fmt.count(n, L("dia", "day"), L("dias", "days"))
+    }
+
+    private static func riskyCount(_ n: Int) -> String {
+        Fmt.count(n, L("worktree arriscada", "risky worktree"), L("worktrees arriscadas", "risky worktrees"))
     }
 
     private static func pad(_ text: String, _ width: Int, right: Bool = false) -> String {
@@ -94,8 +111,8 @@ enum Report {
         case .worktree:
             what = Fmt.tilde(item.path) + "  [" + item.group + " · " + item.title + "]"
         case .dependencies:
-            what = item.targets.count == 1 ? Fmt.tilde(item.targets[0]) : Fmt.tilde(item.path) + " (\(item.targets.count) pastas node_modules)"
-            notes = item.parentID != nil ? ["dentro de uma worktree"] : []
+            what = item.targets.count == 1 ? Fmt.tilde(item.targets[0]) : Fmt.tilde(item.path) + L(" (\(item.targets.count) pastas node_modules)", " (\(item.targets.count) node_modules folders)")
+            notes = item.parentID != nil ? [L("dentro de uma worktree", "inside a worktree")] : []
         case .cache:
             what = item.title + "  " + item.targets.map(Fmt.tilde).joined(separator: ", ")
         case .staleRecords:
@@ -103,9 +120,9 @@ enum Report {
         }
         // What cleaning it together with its sharers adds, and what Finder shows for it.
         var extras: [String] = []
-        if item.sharedBytes > 0 { extras.append("+\(Fmt.bytes(item.sharedBytes)) compart.") }
+        if item.sharedBytes > 0 { extras.append("+\(Fmt.bytes(item.sharedBytes)) " + L("compart.", "shared")) }
         if item.apparentBytes > item.reclaimBytes + max(item.reclaimBytes / 10, 1_000_000) {
-            extras.append("ocupa \(Fmt.bytes(item.apparentBytes))")
+            extras.append(L("ocupa ", "uses ") + Fmt.bytes(item.apparentBytes))
         }
         var tail = notes.isEmpty ? "" : "  — " + notes.joined(separator: ", ")
         if !extras.isEmpty { tail += "  (" + extras.joined(separator: ", ") + ")" }
@@ -126,7 +143,7 @@ enum Report {
 
         var lines: [String] = []
         for group in groups {
-            let count = Fmt.count(group.items.count, "item", "itens")
+            let count = itemCount(group.items.count)
             let total = group.kind == .staleRecords ? "" : " · " + Fmt.bytes(group.bytes)
             lines.append("\(heading(group.kind)) (\(count))\(total)")
             lines += group.items.map { line(for: $0, starred: starred.contains($0.id), now: now) }
@@ -138,37 +155,43 @@ enum Report {
     static func scanText(_ selection: Selection) -> String {
         let scan = selection.scan
         guard !selection.listed.isEmpty else {
-            return "Nada encontrado para limpar em " + scan.roots.map(Fmt.tilde).joined(separator: ", ") + ".\n"
+            return L("Nada encontrado para limpar em ", "Nothing found to clean in ") + scan.roots.map(Fmt.tilde).joined(separator: ", ") + ".\n"
         }
         var text = listing(selection.listed, in: scan, starred: Set(selection.chosen.map(\.id)))
         let safe = selection.listed.filter { !$0.isRisky }
-        text += "\nTotal recuperável: \(Fmt.bytes(scan.reclaimable(safe.map(\.id)))) em \(Fmt.count(safe.count, "item", "itens"))"
-        let taken = "\(Fmt.bytes(selection.chosenBytes)) em \(Fmt.count(selection.chosen.count, "item", "itens"))"
+        text += L("\nTotal recuperável: ", "\nTotal reclaimable: ") + Fmt.bytes(scan.reclaimable(safe.map(\.id))) + inItems(safe.count)
+        let taken = Fmt.bytes(selection.chosenBytes) + inItems(selection.chosen.count)
         if selection.idleOnly {
-            text += "\n  * o que `workclean clean` apaga por padrão: \(taken)"
-            text += " (seguros e parados há \(Fmt.count(selection.staleDays, "dia", "dias")) ou mais; o resto, com --all)"
+            text += L("\n  * o que `workclean clean` apaga por padrão: ", "\n  * what `workclean clean` deletes by default: ") + taken
+            text += L(" (seguros e parados há \(dayCount(selection.staleDays)) ou mais; o resto, com --all)",
+                      " (safe and idle for \(dayCount(selection.staleDays)) or more; the rest, with --all)")
         } else {
-            text += "\n  * o que `workclean clean` apagaria com estas opções: \(taken)"
+            text += L("\n  * o que `workclean clean` apagaria com estas opções: ", "\n  * what `workclean clean` would delete with these options: ") + taken
         }
         let risky = selection.listed.filter(\.isRisky)
         if !risky.isEmpty {
             let extra = scan.reclaimable(selection.listed.map(\.id)) - scan.reclaimable(safe.map(\.id))
-            text += "\n  + \(Fmt.bytes(extra)) em \(Fmt.count(risky.count, "worktree arriscada", "worktrees arriscadas"))"
-            text += " (!: trabalho não salvo, só com --include-risky · x: trancada, nunca removida)"
+            text += "\n  + " + Fmt.bytes(extra) + L(" em ", " in ") + riskyCount(risky.count)
+            text += L(" (!: trabalho não salvo, só com --include-risky · x: trancada, nunca removida)",
+                      " (!: unsaved work, only with --include-risky · x: locked, never removed)")
         }
-        text += "\nEspaço livre no disco: \(Fmt.bytes(scan.volumeFree)) de \(Fmt.bytes(scan.volumeTotal))"
-        text += "\n\(scan.filesSeen) arquivos examinados em \(String(format: "%.1f", scan.duration).replacingOccurrences(of: ".", with: ",")) s."
-        text += " Para apagar: workclean clean\n"
+        text += L("\nEspaço livre no disco: \(Fmt.bytes(scan.volumeFree)) de \(Fmt.bytes(scan.volumeTotal))",
+                  "\nFree disk space: \(Fmt.bytes(scan.volumeFree)) of \(Fmt.bytes(scan.volumeTotal))")
+        let seconds = Fmt.decimal(scan.duration, digits: 1)
+        text += L("\n\(scan.filesSeen) arquivos examinados em \(seconds) s.", "\n\(scan.filesSeen) files examined in \(seconds) s.")
+        text += L(" Para apagar: workclean clean\n", " To delete: workclean clean\n")
         return text
     }
 
     /// What `clean` is about to delete, and what it is leaving behind and why.
     static func planText(_ selection: Selection, dryRun: Bool) -> String {
-        var text = dryRun ? "Simulação (--dry-run): nada será apagado.\n\n" : ""
+        var text = dryRun ? L("Simulação (--dry-run): nada será apagado.\n\n", "Simulation (--dry-run): nothing will be deleted.\n\n") : ""
         text += listing(selection.chosen, in: selection.scan)
-        text += "\n\(dryRun ? "Seria liberado" : "A liberar"): \(Fmt.bytes(selection.chosenBytes)) em \(Fmt.count(selection.chosen.count, "item", "itens"))\n"
+        text += "\n" + (dryRun ? L("Seria liberado", "Would free") : L("A liberar", "To free")) + ": "
+            + Fmt.bytes(selection.chosenBytes) + inItems(selection.chosen.count) + "\n"
         if selection.chosen.contains(where: { $0.kind == .worktree }) {
-            text += "Atenção: remover uma worktree apaga também os arquivos que o git ignora dentro dela (ex.: .env).\n"
+            text += L("Atenção: remover uma worktree apaga também os arquivos que o git ignora dentro dela (ex.: .env).\n",
+                      "Warning: removing a worktree also deletes the files git ignores inside it (e.g. .env).\n")
         }
         text += leftOutText(selection)
         return text
@@ -178,19 +201,23 @@ enum Report {
     static func leftOutText(_ selection: Selection) -> String {
         var lines: [String] = []
         if selection.moreWithAll.count > 0 {
-            lines.append("  com --all: mais \(Fmt.bytes(selection.moreWithAll.bytes)) em "
-                + Fmt.count(selection.moreWithAll.count, "item seguro", "itens seguros")
-                + " usados nos últimos \(Fmt.count(selection.staleDays, "dia", "dias")) (ou que exigem reinstalação manual)")
+            let count = selection.moreWithAll.count
+            lines.append(L("  com --all: mais ", "  with --all: ") + Fmt.bytes(selection.moreWithAll.bytes)
+                + L(" em " + Fmt.count(count, "item seguro", "itens seguros")
+                        + " usados nos últimos \(dayCount(selection.staleDays)) (ou que exigem reinstalação manual)",
+                    " more in " + Fmt.count(count, "safe item", "safe items")
+                        + " used in the last \(dayCount(selection.staleDays)) (or that need a manual reinstall)"))
         }
         if selection.moreWithRisky.count > 0 {
-            lines.append("  com --include-risky: mais \(Fmt.bytes(selection.moreWithRisky.bytes)) em "
-                + Fmt.count(selection.moreWithRisky.count, "worktree arriscada", "worktrees arriscadas")
-                + " (trabalho não salvo seria perdido)")
+            lines.append(L("  com --include-risky: mais ", "  with --include-risky: ") + Fmt.bytes(selection.moreWithRisky.bytes)
+                + L(" em ", " more in ") + riskyCount(selection.moreWithRisky.count)
+                + L(" (trabalho não salvo seria perdido)", " (unsaved work would be lost)"))
         }
         if selection.locked > 0 {
-            lines.append("  " + Fmt.count(selection.locked, "worktree trancada nunca é removida", "worktrees trancadas nunca são removidas"))
+            lines.append("  " + Fmt.count(selection.locked, L("worktree trancada nunca é removida", "locked worktree is never removed"),
+                                          L("worktrees trancadas nunca são removidas", "locked worktrees are never removed")))
         }
-        return lines.isEmpty ? "" : "Fora desta limpeza:\n" + lines.joined(separator: "\n") + "\n"
+        return lines.isEmpty ? "" : L("Fora desta limpeza:\n", "Left out of this cleaning:\n") + lines.joined(separator: "\n") + "\n"
     }
 
     static func outcomeText(_ report: CleanReport) -> String {
@@ -205,16 +232,17 @@ enum Report {
             } ?? outcome.id
             if outcome.ok {
                 let remark = outcome.message.map { " (\($0))" } ?? ""
-                lines.append("  apagado  \(pad(Fmt.bytes(outcome.freedBytes), 9, right: true))  \(name)\(remark)")
+                lines.append(L("  apagado  ", "  deleted  ") + "\(pad(Fmt.bytes(outcome.freedBytes), 9, right: true))  \(name)\(remark)")
             } else {
-                lines.append("  FALHOU              \(name): \(outcome.message ?? "erro desconhecido")")
+                lines.append(L("  FALHOU   ", "  FAILED   ") + "           \(name): \(outcome.message ?? L("erro desconhecido", "unknown error"))")
             }
         }
         let failed = report.failures.count
         lines.append("")
-        lines.append("Liberado: \(Fmt.bytes(report.freedBytes)) em \(Fmt.count(report.outcomes.count - failed, "item", "itens"))"
-            + (failed > 0 ? " · \(Fmt.count(failed, "falha", "falhas"))" : ""))
-        lines.append("Espaço livre no disco: \(Fmt.bytes(report.volumeFreeBefore)) → \(Fmt.bytes(report.volumeFreeAfter))")
+        lines.append(L("Liberado: ", "Freed: ") + Fmt.bytes(report.freedBytes) + inItems(report.outcomes.count - failed)
+            + (failed > 0 ? " · " + Fmt.count(failed, L("falha", "failure"), L("falhas", "failures")) : ""))
+        lines.append(L("Espaço livre no disco: ", "Free disk space: ")
+            + "\(Fmt.bytes(report.volumeFreeBefore)) → \(Fmt.bytes(report.volumeFreeAfter))")
         return lines.joined(separator: "\n") + "\n"
     }
 

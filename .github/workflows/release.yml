@@ -1,46 +1,70 @@
-# Pushing a tag such as v0.2.0 builds the DMG and publishes it as a GitHub
-# release. The tag must match the version in Sources/WorkCleanCore/Format.swift.
+# Every push to main that holds a feat, fix or perf commit since the last
+# release publishes a new one: scripts/next-version.sh picks the number from
+# the commit subjects, and this job tests, builds the DMG, and creates the tag
+# and the GitHub release. Pushes with only docs, ci, chore… commits release
+# nothing. The tag is the version's source of truth: the number is written
+# into Format.swift only in this job's checkout, never committed back.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+# One release at a time, in push order; a running one is never cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The whole history and its tags, to find the last release.
+          fetch-depth: 0
 
-      - name: Check the tag matches the version
+      - name: Pick the version
+        id: version
         run: |
-          version=$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/WorkCleanCore/Format.swift)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Format.swift"
+          version=$(scripts/next-version.sh)
+          if [ -z "$version" ]; then
+            echo "Nothing to release: no feat, fix or perf commit since the last tag."
+          elif git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::Tag v$version already exists"
             exit 1
+          else
+            echo "Releasing $version"
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Test
+        if: steps.version.outputs.version != ''
         run: scripts/test.sh
 
       - name: Build the DMG
-        run: scripts/make-dmg.sh
-
-      - name: Write the checksum
-        working-directory: build
-        run: shasum -a 256 "WorkClean-$VERSION.dmg" > "WorkClean-$VERSION.dmg.sha256"
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sed -i '' "s/static let version = \".*\"/static let version = \"$VERSION\"/" Sources/WorkCleanCore/Format.swift
+          grep -q "static let version = \"$VERSION\"" Sources/WorkCleanCore/Format.swift
+          scripts/make-dmg.sh
+          cd build && shasum -a 256 "WorkClean-$VERSION.dmg" > "WorkClean-$VERSION.dmg.sha256"
 
       - name: Publish the release
+        if: steps.version.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
+          gh release create "v$VERSION" \
             "build/WorkClean-$VERSION.dmg" \
             "build/WorkClean-$VERSION.dmg.sha256" \
+            --target "$GITHUB_SHA" \
             --title "WorkClean $VERSION" \
-            --generate-notes \
-            --verify-tag
+            --generate-notes

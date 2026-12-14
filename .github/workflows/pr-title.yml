@@ -1,0 +1,26 @@
+# Pull requests are squash-merged with their title as the commit subject, and
+# that subject decides the next release (scripts/next-version.sh). This check
+# makes sure the title is a Conventional Commit, e.g. "feat(bar): …".
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if printf '%s' "$TITLE" | grep -Eq '^(feat|fix|perf|docs|ci|build|chore|refactor|test|style|revert)(\([^)]+\))?!?: .+'; then
+            echo "OK: $TITLE"
+          else
+            echo "::error::The title must look like 'feat: …', 'fix(bar): …' or 'docs: …' (feat → minor release, fix/perf → patch, '!' → major, others → no release). Got: $TITLE"
+            exit 1
+          fi

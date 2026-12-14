@@ -15,8 +15,8 @@ public struct ScanProgress: Sendable {
 /// is changed; git is only asked read-only questions. Set `progress` before
 /// starting and run one scan at a time per scanner.
 public final class Scanner: @unchecked Sendable {
-    public static let dependenciesGroup = "Projetos sem git"
-    public static let cachesGroup = "Caches de ferramentas"
+    public static let dependenciesGroup = L("Projetos sem git", "Projects without git")
+    public static let cachesGroup = L("Caches de ferramentas", "Tool caches")
 
     private let config: Config
     private let threads: Int
@@ -355,7 +355,7 @@ public final class Scanner: @unchecked Sendable {
                 let isProject = unit.role == .project
                 var item = Item(id: "deps:" + root, kind: .dependencies,
                                 group: unit.repo.map(groupName) ?? Self.dependenciesGroup,
-                                title: isProject ? "node_modules · " + Fmt.tilde(root) : "node_modules · checkout principal",
+                                title: isProject ? "node_modules · " + Fmt.tilde(root) : "node_modules · " + L("checkout principal", "main checkout"),
                                 path: root)
                 item.targets = unit.depsDirs.sorted()
                 item.segments = [unit.deps]
@@ -380,7 +380,7 @@ public final class Scanner: @unchecked Sendable {
                     state.merged = info.merged
                 }
                 var item = Item(id: "wt:" + root, kind: .worktree, group: groupName(repo),
-                                title: linked.branch ?? "HEAD solto · " + linked.name, path: root)
+                                title: linked.branch ?? L("HEAD solto · ", "detached HEAD · ") + linked.name, path: root)
                 item.repository = repo.mainPath ?? repo.gitDir
                 item.worktree = state
                 item.segments = [unit.rest, unit.deps]
@@ -393,7 +393,7 @@ public final class Scanner: @unchecked Sendable {
 
                 if !unit.depsDirs.isEmpty {
                     var deps = Item(id: "deps:" + root, kind: .dependencies, group: item.group,
-                                    title: "só o node_modules", path: root)
+                                    title: L("só o node_modules", "node_modules only"), path: root)
                     deps.targets = unit.depsDirs.sorted()
                     deps.parentID = item.id
                     deps.segments = [unit.deps]
@@ -409,11 +409,12 @@ public final class Scanner: @unchecked Sendable {
         for record in stale {
             let repo = record.repo
             var item = Item(id: "stale:" + repo.gitDir, kind: .staleRecords, group: groupName(repo),
-                            title: Fmt.count(record.paths.count, "registro de worktree apagada", "registros de worktrees apagadas"),
+                            title: Fmt.count(record.paths.count, L("registro de worktree apagada", "record of a deleted worktree"),
+                                             L("registros de worktrees apagadas", "records of deleted worktrees")),
                             path: repo.mainPath ?? repo.gitDir)
             item.repository = repo.mainPath ?? repo.gitDir
             item.targets = record.paths
-            item.notes = ["a pasta já não existe; só limpa a lista do git"]
+            item.notes = [L("a pasta já não existe; só limpa a lista do git", "the folder is gone; only tidies git's list")]
             item.suggested = true
             items.append(item)
         }
@@ -422,8 +423,8 @@ public final class Scanner: @unchecked Sendable {
 
     private func dependencyNotes(_ unit: Unit, lastActivity: Date?, now: Date) -> [String] {
         var notes: [String] = []
-        if unit.depsDirs.count > 1 { notes.append("\(unit.depsDirs.count) pastas") }
-        if let lastActivity { notes.append("projeto mexido " + Fmt.age(lastActivity, now: now)) }
+        if unit.depsDirs.count > 1 { notes.append(L("\(unit.depsDirs.count) pastas", "\(unit.depsDirs.count) folders")) }
+        if let lastActivity { notes.append(L("projeto mexido ", "project touched ") + Fmt.age(lastActivity, now: now)) }
         return notes
     }
 
@@ -432,44 +433,42 @@ public final class Scanner: @unchecked Sendable {
         var notes: [String] = []
         var risk = Risk.safe
         if state.locked {
-            notes.append("trancada (git worktree lock)")
+            notes.append(WorktreeNotes.locked)
         }
         switch (state.changedFiles, state.untrackedFiles) {
         case (0?, 0?):
-            notes.append("sem alterações")
+            notes.append(L("sem alterações", "no changes"))
         case let (changed?, untracked?):
             risk = .caution
-            if changed > 0 { notes.append(Fmt.count(changed, "arquivo alterado", "arquivos alterados")) }
-            if untracked > 0 { notes.append(Fmt.count(untracked, "arquivo não rastreado", "arquivos não rastreados")) }
+            if changed > 0 { notes.append(WorktreeNotes.changed(changed)) }
+            if untracked > 0 { notes.append(WorktreeNotes.untracked(untracked)) }
         default:
             risk = .caution
-            notes.append("estado desconhecido")
+            notes.append(WorktreeNotes.unknownState)
         }
         switch state.unsavedCommits {
         case nil:
             risk = .caution
-            notes.append("commits não verificados")
+            notes.append(WorktreeNotes.commitsNotChecked)
         case 0?:
             break
         case let count?:
             risk = .caution
-            notes.append(state.branch == nil
-                ? Fmt.count(count, "commit que nenhuma branch guarda", "commits que nenhuma branch guarda")
-                : Fmt.count(count, "commit só nesta branch local", "commits só nesta branch local"))
+            notes.append(WorktreeNotes.unsavedCommits(count, detached: state.branch == nil))
         }
         if state.hasSubmodules {
             risk = .caution
-            notes.append("contém submódulos (o git só remove com --force)")
+            notes.append(WorktreeNotes.submodules)
         }
         if state.branch != nil {
             if state.upstreamGone {
-                notes.append("branch remota apagada")
+                notes.append(L("branch remota apagada", "remote branch deleted"))
             } else if state.merged {
-                notes.append("já mesclada")
+                notes.append(L("já mesclada", "already merged"))
             } else if !state.hasUpstream {
-                notes.append("nunca enviada")
+                notes.append(L("nunca enviada", "never pushed"))
             } else if state.ahead > 0 {
-                notes.append(Fmt.count(state.ahead, "commit não enviado", "commits não enviados"))
+                notes.append(Fmt.count(state.ahead, L("commit não enviado", "unpushed commit"), L("commits não enviados", "unpushed commits")))
             }
         }
         return (state.locked ? .blocked : risk, notes)
@@ -495,6 +494,49 @@ public final class Scanner: @unchecked Sendable {
             return a.reclaimBytes != b.reclaimBytes ? a.reclaimBytes > b.reclaimBytes : a.title < b.title
         }
         return parents.flatMap { [$0] + (children[$0.id] ?? []) }
+    }
+}
+
+/// The remarks about a worktree's state, shared by the scan's notes and the
+/// front ends that explain what removing a worktree would lose.
+public enum WorktreeNotes {
+    public static let locked = L("trancada (git worktree lock)", "locked (git worktree lock)")
+    public static let unknownState = L("estado desconhecido", "unknown state")
+    public static let commitsNotChecked = L("commits não verificados", "commits not checked")
+    public static let submodules = L("contém submódulos (o git só remove com --force)",
+                                     "contains submodules (git only removes it with --force)")
+
+    public static func changed(_ n: Int) -> String {
+        Fmt.count(n, L("arquivo alterado", "changed file"), L("arquivos alterados", "changed files"))
+    }
+
+    public static func untracked(_ n: Int) -> String {
+        Fmt.count(n, L("arquivo não rastreado", "untracked file"), L("arquivos não rastreados", "untracked files"))
+    }
+
+    /// Commits only this worktree has; `detached` when no branch holds them.
+    public static func unsavedCommits(_ n: Int, detached: Bool) -> String {
+        detached
+            ? Fmt.count(n, L("commit que nenhuma branch guarda", "commit no branch holds"),
+                        L("commits que nenhuma branch guarda", "commits no branch holds"))
+            : Fmt.count(n, L("commit só nesta branch local", "commit only on this local branch"),
+                        L("commits só nesta branch local", "commits only on this local branch"))
+    }
+
+    /// What removing a worktree in this state would lose: what can be
+    /// counted ("1 changed file"), and what git could not check.
+    public static func losses(_ state: WorktreeState) -> (counted: [String], unchecked: [String]) {
+        var counted: [String] = []
+        var unchecked: [String] = []
+        if let changed = state.changedFiles, changed > 0 { counted.append(Self.changed(changed)) }
+        if let untracked = state.untrackedFiles, untracked > 0 { counted.append(Self.untracked(untracked)) }
+        if let commits = state.unsavedCommits, commits > 0 {
+            counted.append(unsavedCommits(commits, detached: state.branch == nil))
+        }
+        if state.changedFiles == nil || state.untrackedFiles == nil { unchecked.append(unknownState) }
+        if state.unsavedCommits == nil { unchecked.append(commitsNotChecked) }
+        if state.hasSubmodules { unchecked.append(submodules) }
+        return (counted, unchecked)
     }
 }
 

@@ -54,9 +54,9 @@ final class PopoverController: NSViewController, NSTableViewDataSource, NSTableV
                             refresh: #selector(scanNow), menu: #selector(showMenu(_:)))
         summary = SummaryView(frame: NSRect(x: 0, y: 48, width: width, height: 64))
         let segments = [
-            SegmentButton("Sugeridos", id: "select-suggested", target: self, action: #selector(selectSuggested)),
-            SegmentButton("Tudo sem risco", id: "select-safe", target: self, action: #selector(selectSafe)),
-            SegmentButton("Nada", id: "select-none", target: self, action: #selector(selectNone)),
+            SegmentButton(L("Sugeridos", "Suggested"), id: "select-suggested", target: self, action: #selector(selectSuggested)),
+            SegmentButton(L("Tudo sem risco", "All safe"), id: "select-safe", target: self, action: #selector(selectSafe)),
+            SegmentButton(L("Nada", "None"), id: "select-none", target: self, action: #selector(selectNone)),
         ]
         shortcuts = ShortcutBar(frame: NSRect(x: 0, y: 112, width: width, height: 52), segments: segments)
         footer = FooterView(frame: NSRect(x: 0, y: 500, width: width, height: 60), target: self, clean: #selector(askToClean))
@@ -168,23 +168,24 @@ final class PopoverController: NSViewController, NSTableViewDataSource, NSTableV
         var tip: String?
         switch app.activity {
         case let .scanning(done, total):
-            status = total > 0 ? "Varrendo… \(done) de \(total)" : "Varrendo…"
+            status = total > 0 ? L("Varrendo… \(done) de \(total)", "Scanning… \(done) of \(total)") : L("Varrendo…", "Scanning…")
             // Over older findings, a thin bar; the first scan has its own screen.
             if snapshot != nil { progress = total > 0 ? Double(done) / Double(total) : 0 }
-            if let summary = app.summary { tip = "A lista abaixo é da varredura de \(Fmt.elapsed(since: summary.finishedAt))." }
+            if let summary = app.summary { tip = L("A lista abaixo é da varredura de \(Fmt.elapsed(since: summary.finishedAt)).",
+                                                   "The list below is from the scan \(Fmt.elapsed(since: summary.finishedAt)).") }
         case .verifying, .deleting:
-            status = "Limpando…"
+            status = L("Limpando…", "Cleaning…")
         case .idle:
             if let summary = app.summary {
                 status = sentenceCase(Fmt.elapsed(since: summary.finishedAt))
-                tip = "Varredura de " + DateFormatter.localizedString(from: summary.finishedAt, dateStyle: .short, timeStyle: .short)
-                    + " · " + Fmt.count(summary.count, "item", "itens")
+                tip = L("Varredura de ", "Scan of ") + DateFormatter.localizedString(from: summary.finishedAt, dateStyle: .short, timeStyle: .short)
+                    + " · " + Fmt.count(summary.count, "item", L("itens", "items"))
             }
         }
         header.statusIsProblem = app.scanFailed && app.activity == .idle
         if header.statusIsProblem {
-            status = "A varredura falhou"
-            tip = "A última varredura falhou." + (tip.map { " " + $0 } ?? "")
+            status = L("A varredura falhou", "The scan failed")
+            tip = L("A última varredura falhou.", "The last scan failed.") + (tip.map { " " + $0 } ?? "")
         }
         header.status = status
         header.toolTip = tip
@@ -220,13 +221,16 @@ final class PopoverController: NSViewController, NSTableViewDataSource, NSTableV
         let chosen = effective
         if let snapshot, !snapshot.items.isEmpty {
             footer.total = chosen.isEmpty ? "" : Fmt.bytes(snapshot.reclaimable(chosen.map(\.id)))
-            footer.count = chosen.isEmpty ? "Nada selecionado" : Fmt.count(chosen.count, "item selecionado", "itens selecionados")
+            footer.count = chosen.isEmpty ? L("Nada selecionado", "Nothing selected")
+                : Fmt.count(chosen.count, L("item selecionado", "item selected"), L("itens selecionados", "items selected"))
             let segments = shortcuts.segments
             segments[0].toolTip = "\(Fmt.bytes(snapshot.reclaimable(snapshot.suggestedIDs))) · "
-                + "Sem risco e parados há \(staleDays) dias ou mais. É a seleção inicial."
+                + L("Sem risco e parados há \(staleDays) dias ou mais. É a seleção inicial.",
+                    "Safe and idle for \(staleDays) days or more. This is the initial selection.")
             segments[1].toolTip = "\(Fmt.bytes(snapshot.reclaimable(snapshot.safeIDs))) · "
-                + "Tudo o que pode ser baixado ou refeito, mesmo o que foi usado há pouco. É o número da barra de menus."
-            segments[2].toolTip = "Desmarca tudo"
+                + L("Tudo o que pode ser baixado ou refeito, mesmo o que foi usado há pouco. É o número da barra de menus.",
+                    "Everything that can be downloaded or rebuilt, even if used recently. This is the number in the menu bar.")
+            segments[2].toolTip = L("Desmarca tudo", "Clears every tick")
         } else {
             footer.total = ""
             footer.count = ""
@@ -389,33 +393,37 @@ final class PopoverController: NSViewController, NSTableViewDataSource, NSTableV
     private func fillPane() -> Bool {
         if app.activity.isCleaning {
             let state = cleaningLines()
-            paneView().show(symbol: .glyph(Glyphs.paneTrash, .systemRed), title: "Limpando…",
+            paneView().show(symbol: .glyph(Glyphs.paneTrash, .systemRed), title: L("Limpando…", "Cleaning…"),
                             lines: state.lines, progress: state.progress, buttons: [])
             paneIsCleaning = true
         } else if let result = app.lastClean {
             showResult(result)
         } else if let error = app.cleanError {
-            paneView().show(symbol: .image(Glyphs.paneWarning), title: "A limpeza não terminou",
+            paneView().show(symbol: .image(Glyphs.paneWarning), title: L("A limpeza não terminou", "The cleaning did not finish"),
                             lines: [.init(text: error)],
                             buttons: [button("OK", id: "done", style: .primary, action: #selector(dismissResult), escape: true)])
         } else if let pending {
             showQuestion(pending)
         } else if snapshot == nil {
             if case let .scanning(done, total) = app.activity {
-                paneView().show(symbol: .glyph(Glyphs.paneScan, Theme.brand), title: "Primeira varredura em andamento",
-                                lines: [.init(text: "O WorkClean está medindo worktrees, node_modules e caches."),
-                                        .init(text: "Na pasta pessoal inteira isso leva cerca de um minuto."),
-                                        .init(text: "Pode fechar esta janela.")],
+                paneView().show(symbol: .glyph(Glyphs.paneScan, Theme.brand), title: L("Primeira varredura em andamento", "First scan in progress"),
+                                lines: [.init(text: L("O WorkClean está medindo worktrees, node_modules e caches.",
+                                                      "WorkClean is measuring worktrees, node_modules and caches.")),
+                                        .init(text: L("Na pasta pessoal inteira isso leva cerca de um minuto.",
+                                                      "For the whole home folder this takes about a minute.")),
+                                        .init(text: L("Pode fechar esta janela.", "You can close this window."))],
                                 progress: total > 0 ? Double(done) / Double(total) : 0, buttons: [])
             } else {
-                paneView().show(symbol: .glyph(Glyphs.paneSearch, Theme.brand), title: "Ainda não há varredura",
-                                lines: [.init(text: "Nada é apagado ao varrer: o disco só é lido.")],
-                                buttons: [button("Varrer agora", id: "scan", style: .primary, action: #selector(scanNow))])
+                paneView().show(symbol: .glyph(Glyphs.paneSearch, Theme.brand), title: L("Ainda não há varredura", "No scan yet"),
+                                lines: [.init(text: L("Nada é apagado ao varrer: o disco só é lido.",
+                                                      "Scanning deletes nothing: the disk is only read."))],
+                                buttons: [button(L("Varrer agora", "Scan now"), id: "scan", style: .primary, action: #selector(scanNow))])
             }
         } else if rows.isEmpty {
-            paneView().show(symbol: .glyph(Glyphs.paneDone, .systemGreen), title: "Nada para limpar",
-                            lines: [.init(text: "Nenhuma worktree, node_modules ou cache ocupando espaço"),
-                                    .init(text: "nas pastas varridas.")],
+            paneView().show(symbol: .glyph(Glyphs.paneDone, .systemGreen), title: L("Nada para limpar", "Nothing to clean"),
+                            lines: [.init(text: L("Nenhuma worktree, node_modules ou cache ocupando espaço",
+                                                  "No worktree, node_modules or cache taking up space")),
+                                    .init(text: L("nas pastas varridas.", "in the folders scanned."))],
                             buttons: [])
         } else {
             return false
@@ -426,10 +434,11 @@ final class PopoverController: NSViewController, NSTableViewDataSource, NSTableV
     private func cleaningLines() -> (lines: [PaneView.Line], progress: Double) {
         switch app.activity {
         case let .verifying(done, total):
-            return ([.init(text: "Conferindo de novo o que foi selecionado antes de apagar…")],
+            return ([.init(text: L("Conferindo de novo o que foi selecionado antes de apagar…",
+                                    "Checking the selection again before deleting…"))],
                     total > 0 ? Double(done) / Double(total) : 0)
         case let .deleting(index, count, path):
-            return ([.init(text: "Apagando \(index) de \(count)"), .init(text: Fmt.tilde(path), path: true)],
+            return ([.init(text: L("Apagando \(index) de \(count)", "Deleting \(index) of \(count)")), .init(text: Fmt.tilde(path), path: true)],
                     Double(index - 1) / Double(max(count, 1)))
         case .idle, .scanning:
             return ([], 0)
@@ -449,85 +458,95 @@ final class PopoverController: NSViewController, NSTableViewDataSource, NSTableV
     }
 
     private func showQuestion(_ pending: Pending) {
-        let cancel = button("Cancelar", id: "cancel", style: .secondary, action: #selector(cancelPending), escape: true)
+        let cancel = button(L("Cancelar", "Cancel"), id: "cancel", style: .secondary, action: #selector(cancelPending), escape: true)
         switch pending {
         case let .risky(item):
             var lines: [PaneView.Line] = [.init(text: Fmt.tilde(item.path), path: true)]
             lines += Self.lossLines(item).map { .init(text: $0, risky: true) }
-            lines.append(.init(text: "Marcar este item ainda não apaga nada."))
-            lines.append(.init(text: "A limpeza vai pedir confirmação."))
-            paneView().show(symbol: .image(Glyphs.paneWarning), title: "Marcar “\(item.title)” mesmo assim?", lines: lines,
-                            buttons: [cancel, button("Marcar mesmo assim", id: "confirm", style: .secondary,
+            lines.append(.init(text: L("Marcar este item ainda não apaga nada.", "Ticking this item does not delete anything yet.")))
+            lines.append(.init(text: L("A limpeza vai pedir confirmação.", "Cleaning will ask for confirmation.")))
+            paneView().show(symbol: .image(Glyphs.paneWarning),
+                            title: L("Marcar “\(item.title)” mesmo assim?", "Tick “\(item.title)” anyway?"), lines: lines,
+                            buttons: [cancel, button(L("Marcar mesmo assim", "Tick anyway"), id: "confirm", style: .secondary,
                                                      action: #selector(confirmPending))])
         case let .clean(request, total):
             paneView().show(symbol: .glyph(Glyphs.paneTrash, .systemRed),
-                            title: "Apagar \(Fmt.count(request.targets.count, "item", "itens")) e liberar cerca de \(Fmt.bytes(total))?",
+                            title: L("Apagar \(Fmt.count(request.targets.count, "item", "itens")) e liberar cerca de \(Fmt.bytes(total))?",
+                                     "Delete \(Fmt.count(request.targets.count, "item", "items")) and free about \(Fmt.bytes(total))?"),
                             lines: confirmationLines(request),
-                            buttons: [cancel, button("Apagar em definitivo", id: "confirm", style: .destructive,
+                            buttons: [cancel, button(L("Apagar em definitivo", "Delete permanently"), id: "confirm", style: .destructive,
                                                      action: #selector(confirmPending))])
         }
     }
 
     /// What marking a risky worktree puts at stake, as short sentences:
-    /// "Há 1 arquivo alterado que pode ser perdido."
+    /// "Há 1 arquivo alterado que pode ser perdido." ("1 changed file may be lost.")
     static func lossLines(_ item: Item) -> [String] {
         let (counted, other) = lossReasons(item)
         var lines: [String] = []
         if !counted.isEmpty {
             let single = counted.count == 1 && counted[0].hasPrefix("1 ")
-            lines.append("Há \(list(counted)) que \(single ? "pode ser perdido" : "podem ser perdidos").")
+            lines.append(L("Há \(list(counted)) que \(single ? "pode ser perdido" : "podem ser perdidos").",
+                           "\(list(counted)) may be lost."))
         }
         lines += other.map { sentenceCase($0) + "." }
-        if lines.isEmpty { lines.append("Há trabalho que pode ser perdido.") }
+        if lines.isEmpty { lines.append(L("Há trabalho que pode ser perdido.", "There is work that may be lost.")) }
         return lines
     }
 
-    /// The notes that say what would be lost: those with a number ("1 arquivo
-    /// alterado"), and those that say it could not be checked.
+    /// What would be lost: what can be counted ("1 arquivo alterado"), and
+    /// what could not be checked. Read from the worktree's state, not from
+    /// its notes, which are in the language of the scan.
     private static func lossReasons(_ item: Item) -> (counted: [String], other: [String]) {
-        let lossy = ["arquivo alterado", "arquivos alterados", "arquivo não rastreado", "arquivos não rastreados",
-                     "só nesta branch local", "que nenhuma branch guarda"]
-        let unknown = ["estado desconhecido", "commits não verificados", "contém submódulos"]
-        let counted = item.notes.filter { note in lossy.contains { note.hasSuffix($0) } }
-        let other = item.notes.filter { note in unknown.contains { note.hasPrefix($0) } }
-        return (counted, other)
+        guard let state = item.worktree else { return ([], []) }
+        let losses = WorktreeNotes.losses(state)
+        return (losses.counted, losses.unchecked)
     }
 
-    /// "a", "a e b", "a, b e c".
+    /// "a", "a e b", "a, b e c" ("a, b and c").
     private static func list(_ parts: [String]) -> String {
         guard parts.count > 1 else { return parts.first ?? "" }
-        return parts.dropLast().joined(separator: ", ") + " e " + parts[parts.count - 1]
+        return parts.dropLast().joined(separator: ", ") + L(" e ", " and ") + parts[parts.count - 1]
     }
 
     /// Everything the owner has to know before agreeing to a cleaning, short.
     private func confirmationLines(_ request: CleanRequest) -> [PaneView.Line] {
-        var lines: [PaneView.Line] = [.init(text: "A exclusão é permanente. Nada vai para a Lixeira.")]
+        var lines: [PaneView.Line] = [.init(text: L("A exclusão é permanente. Nada vai para a Lixeira.",
+                                                     "Deletion is permanent. Nothing goes to the Trash."))]
         let worktrees = request.targets.filter { $0.kind == .worktree }
         let risky = worktrees.filter { request.risky.contains($0.id) }
         if !risky.isEmpty {
             if risky.count == 1, let item = snapshot?.item(id: risky[0].id) {
-                lines.append(.init(text: "A worktree “\(item.title)” tem trabalho não salvo.", risky: true))
+                lines.append(.init(text: L("A worktree “\(item.title)” tem trabalho não salvo.", "The worktree “\(item.title)” has unsaved work."),
+                                   risky: true))
                 let (counted, other) = Self.lossReasons(item)
                 if counted.count == 1, counted[0].hasPrefix("1 ") {
-                    lines.append(.init(text: "O " + counted[0].dropFirst(2) + " será perdido."))
+                    let what = counted[0].dropFirst(2)
+                    lines.append(.init(text: L("O \(what) será perdido.", "The \(what) will be lost.")))
                 } else if !counted.isEmpty {
-                    lines.append(.init(text: sentenceCase(Self.list(counted)) + " serão perdidos."))
+                    lines.append(.init(text: sentenceCase(Self.list(counted)) + L(" serão perdidos.", " will be lost.")))
                 } else {
-                    lines.append(.init(text: (other.first.map { sentenceCase($0) + ": " } ?? "") + "o que não estiver salvo será perdido."))
+                    lines.append(.init(text: (other.first.map { sentenceCase($0) + ": " } ?? "")
+                        + L("o que não estiver salvo será perdido.", "anything not saved will be lost.")))
                 }
             } else {
                 var names = risky.prefix(2).map { "“\($0.title)”" }.joined(separator: ", ")
-                if risky.count > 2 { names += " e mais \(risky.count - 2)" }
-                lines.append(.init(text: "\(risky.count) worktrees têm trabalho não salvo: \(names).", risky: true))
-                lines.append(.init(text: "Esse trabalho será perdido."))
+                if risky.count > 2 { names += L(" e mais \(risky.count - 2)", " and \(risky.count - 2) more") }
+                lines.append(.init(text: L("\(risky.count) worktrees têm trabalho não salvo: \(names).",
+                                           "\(risky.count) worktrees have unsaved work: \(names)."), risky: true))
+                lines.append(.init(text: L("Esse trabalho será perdido.", "That work will be lost.")))
             }
         }
         if !worktrees.isEmpty {
-            lines.append(.init(text: (worktrees.count == 1 ? "A worktree sai" : "As worktrees saem")
-                + " com tudo, inclusive arquivos ignorados (.env, builds)."))
-            lines.append(.init(text: "As branches continuam no repositório."))
+            lines.append(.init(text: worktrees.count == 1
+                ? L("A worktree sai com tudo, inclusive arquivos ignorados (.env, builds).",
+                    "The worktree goes with everything in it, ignored files included (.env, builds).")
+                : L("As worktrees saem com tudo, inclusive arquivos ignorados (.env, builds).",
+                    "The worktrees go with everything in them, ignored files included (.env, builds).")))
+            lines.append(.init(text: L("As branches continuam no repositório.", "The branches stay in the repository.")))
         }
-        lines.append(.init(text: "Os itens serão verificados antes da exclusão; o que mudou fica de fora."))
+        lines.append(.init(text: L("Os itens serão verificados antes da exclusão; o que mudou fica de fora.",
+                                   "The items are checked again before deletion; anything that changed is left out.")))
         return lines
     }
 
@@ -535,20 +554,24 @@ final class PopoverController: NSViewController, NSTableViewDataSource, NSTableV
         let cleaned = result.outcomes.filter(\.ok)
         let failures = result.failures
         var lines: [PaneView.Line] = [
-            .init(text: cleaned.isEmpty ? "Nenhum item foi apagado." : Fmt.count(cleaned.count, "item apagado", "itens apagados") + "."),
+            .init(text: cleaned.isEmpty ? L("Nenhum item foi apagado.", "No item was deleted.")
+                  : Fmt.count(cleaned.count, L("item apagado", "item deleted"), L("itens apagados", "items deleted")) + "."),
         ]
         if !failures.isEmpty {
-            lines.append(.init(text: Fmt.count(failures.count, "item não foi apagado:", "itens não foram apagados:"), risky: true))
+            lines.append(.init(text: Fmt.count(failures.count, L("item não foi apagado:", "item was not deleted:"),
+                                               L("itens não foram apagados:", "items were not deleted:")), risky: true))
             for failure in failures.prefix(3) {
-                lines.append(.init(text: "\(failure.title): \(failure.message ?? "falhou")"))
+                lines.append(.init(text: "\(failure.title): \(failure.message ?? L("falhou", "failed"))"))
             }
-            if failures.count > 3 { lines.append(.init(text: "e mais \(failures.count - 3)")) }
+            if failures.count > 3 { lines.append(.init(text: L("e mais \(failures.count - 3)", "and \(failures.count - 3) more"))) }
         }
         let measured = result.volumeFreeAfter - result.volumeFreeBefore
-        lines.append(.init(text: "Espaço livre: \(Fmt.bytes(result.volumeFreeBefore)) → \(Fmt.bytes(result.volumeFreeAfter))"
-            + (measured > 0 ? " (+\(Fmt.bytes(measured)) medidos)." : ".")))
-        lines.append(.init(text: "A medida inclui outros usos do disco e fica menor enquanto snapshots do Time Machine seguram os arquivos."))
-        let title = cleaned.isEmpty ? "Nada foi apagado" : "Liberados \(Fmt.bytes(result.freedBytes))"
+        lines.append(.init(text: L("Espaço livre: ", "Free space: ")
+            + "\(Fmt.bytes(result.volumeFreeBefore)) → \(Fmt.bytes(result.volumeFreeAfter))"
+            + (measured > 0 ? L(" (+\(Fmt.bytes(measured)) medidos).", " (+\(Fmt.bytes(measured)) measured).") : ".")))
+        lines.append(.init(text: L("A medida inclui outros usos do disco e fica menor enquanto snapshots do Time Machine seguram os arquivos.",
+                                   "The measure includes other uses of the disk, and is smaller while Time Machine snapshots hold the files.")))
+        let title = cleaned.isEmpty ? L("Nada foi apagado", "Nothing was deleted") : L("Liberados ", "Freed ") + Fmt.bytes(result.freedBytes)
         let symbol: PaneView.Symbol = failures.isEmpty ? .glyph(Glyphs.paneSuccess, .systemGreen) : .image(Glyphs.paneWarning)
         paneView().show(symbol: symbol, title: title, lines: lines,
                         buttons: [button("OK", id: "done", style: .primary, action: #selector(dismissResult), escape: true)])

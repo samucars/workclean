@@ -377,13 +377,14 @@ final class HeaderView: NSView {
     let menuButton: FlatButton
 
     init(frame: NSRect, target: AnyObject, refresh: Selector, menu: Selector) {
-        refreshButton = FlatButton("Varrer agora", id: "scan-header", style: .circle(Glyphs.refresh), target: target, action: refresh)
-        menuButton = FlatButton("Mais opções", id: "menu", style: .circle(Glyphs.more), target: target, action: menu)
+        refreshButton = FlatButton(L("Varrer agora", "Scan now"), id: "scan-header", style: .circle(Glyphs.refresh), target: target, action: refresh)
+        menuButton = FlatButton(L("Mais opções", "More options"), id: "menu", style: .circle(Glyphs.more), target: target, action: menu)
         super.init(frame: frame)
         refreshButton.frame = NSRect(x: frame.width - 88, y: 9, width: 30, height: 30)
         menuButton.frame = NSRect(x: frame.width - 50, y: 9, width: 30, height: 30)
-        refreshButton.toolTip = "Varrer agora (⌘R). Nada é apagado ao varrer."
-        menuButton.toolTip = "Varrer agora, abrir ao iniciar a sessão, instalar o comando, sair"
+        refreshButton.toolTip = L("Varrer agora (⌘R). Nada é apagado ao varrer.", "Scan now (⌘R). Scanning deletes nothing.")
+        menuButton.toolTip = L("Varrer agora, abrir ao iniciar a sessão, instalar o comando, sair",
+                                "Scan now, open at login, install the command, quit")
         addSubview(refreshButton)
         addSubview(menuButton)
     }
@@ -423,9 +424,12 @@ final class SummaryView: NSView {
         didSet {
             guard content != oldValue else { return }
             safeText = Fmt.bytes(content.safe)
-            volumeText = content.total > 0 ? "\(Fmt.bytes(content.free)) livres de \(Fmt.bytes(content.total))" : ""
+            volumeText = content.total > 0
+                ? L("\(Fmt.bytes(content.free)) livres de \(Fmt.bytes(content.total))", "\(Fmt.bytes(content.free)) free of \(Fmt.bytes(content.total))")
+                : ""
             toolTip = content.total > 0
-                ? "Em roxo, o que pode ser liberado sem risco; em cinza, o resto do espaço ocupado; o claro está livre."
+                ? L("Em roxo, o que pode ser liberado sem risco; em cinza, o resto do espaço ocupado; o claro está livre.",
+                    "In purple, what can be freed safely; in grey, the rest of the used space; the light part is free.")
                 : nil
             needsDisplay = true
         }
@@ -438,7 +442,7 @@ final class SummaryView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         Theme.bigTotalStyle.draw(safeText, x: 20, baseline: 30, width: 220)
-        Theme.captionStyle.draw("Podem ser liberados sem risco", x: 21, baseline: 49, width: 220)
+        Theme.captionStyle.draw(L("Podem ser liberados sem risco", "Can be freed safely"), x: 21, baseline: 49, width: 220)
         Draw.hairline(x: 253, from: 9, to: 51, Theme.divider)
         guard content.total > 0 else { return }
         Glyphs.drive.draw(center: NSPoint(x: 281, y: 17.5), color: Theme.secondary)
@@ -466,10 +470,10 @@ final class FooterView: NSView {
     let cleanButton: FlatButton
 
     init(frame: NSRect, target: AnyObject, clean: Selector) {
-        cleanButton = FlatButton("Limpar…", id: "clean", style: .accent, target: target, action: clean)
+        cleanButton = FlatButton(L("Limpar…", "Clean…"), id: "clean", style: .accent, target: target, action: clean)
         super.init(frame: frame)
         cleanButton.frame = NSRect(x: frame.width - 144, y: 14, width: 124, height: 32)
-        cleanButton.toolTip = "Mostra o que será apagado e pede confirmação"
+        cleanButton.toolTip = L("Mostra o que será apagado e pede confirmação", "Shows what will be deleted and asks for confirmation")
         addSubview(cleanButton)
     }
 
@@ -716,7 +720,8 @@ final class GroupRow: RowView {
         self.total = total
         self.state = state
         isEnabled = enabled
-        toolTip = enabled ? "Marca ou desmarca tudo o que é sem risco neste grupo" : "Nada neste grupo pode ser marcado em bloco"
+        toolTip = enabled ? L("Marca ou desmarca tudo o que é sem risco neste grupo", "Ticks or clears everything safe in this group")
+                          : L("Nada neste grupo pode ser marcado em bloco", "Nothing in this group can be ticked all at once")
         needsDisplay = true
     }
 
@@ -776,17 +781,22 @@ final class ItemRow: RowView {
         var tip = Fmt.tilde(item.path)
         let notes = item.notes.joined(separator: " · ")
         if !notes.isEmpty { tip += "\n" + sentenceCase(notes) }
-        if let last = item.lastActivity { tip += "\nÚltima atividade: " + Fmt.age(last) }
-        if item.apparentBytes != item.reclaimBytes { tip += "\nOcupa \(Fmt.bytes(item.apparentBytes)) no Finder" }
+        if let last = item.lastActivity { tip += L("\nÚltima atividade: ", "\nLast activity: ") + Fmt.age(last) }
+        if item.apparentBytes != item.reclaimBytes {
+            tip += L("\nOcupa \(Fmt.bytes(item.apparentBytes)) no Finder", "\nUses \(Fmt.bytes(item.apparentBytes)) in Finder")
+        }
         if item.sharedBytes > 0 {
-            tip += "\n+\(Fmt.bytes(item.sharedBytes)) compartilhados com outros itens: só saem quando todos forem limpos"
+            tip += "\n+\(Fmt.bytes(item.sharedBytes)) " + L("compartilhados com outros itens: só saem quando todos forem limpos",
+                                                      "shared with other items: only freed when all of them are cleaned")
         }
         switch item.risk {
         case .safe: break
-        case .caution: tip += "\nAtenção: marcar pede uma confirmação, há trabalho que seria perdido."
-        case .blocked: tip += "\nNão pode ser limpa: trancada com git worktree lock. Destranque-a no git para poder limpar."
+        case .caution: tip += L("\nAtenção: marcar pede uma confirmação, há trabalho que seria perdido.",
+                                "\nWarning: ticking asks for confirmation, there is work that would be lost.")
+        case .blocked: tip += L("\nNão pode ser limpa: trancada com git worktree lock. Destranque-a no git para poder limpar.",
+                                "\nCannot be cleaned: locked with git worktree lock. Unlock it in git to clean it.")
         }
-        tip += "\nClique duplo ou a lupa: mostrar no Finder."
+        tip += L("\nClique duplo ou a lupa: mostrar no Finder.", "\nDouble-click or the magnifier: show in Finder.")
         toolTip = tip
         needsDisplay = true
     }
@@ -810,14 +820,14 @@ final class ItemRow: RowView {
         case .dependencies:
             title = sentenceCase(item.title)
             if implied {
-                parts.append("vai junto com a worktree acima")
+                parts.append(L("vai junto com a worktree acima", "goes with the worktree above"))
             } else if item.notes.isEmpty {
-                parts.append("a worktree fica; só as dependências saem")
+                parts.append(L("a worktree fica; só as dependências saem", "the worktree stays; only the dependencies go"))
             } else {
                 parts += item.notes
             }
         case .worktree:
-            parts = item.notes.map { $0 == "trancada (git worktree lock)" ? "worktree trancada" : $0 }
+            parts = item.notes.map { $0 == WorktreeNotes.locked ? L("worktree trancada", "locked worktree") : $0 }
         case .staleRecords, .cache:
             parts = item.notes
         }
@@ -863,8 +873,8 @@ final class ItemRow: RowView {
     /// Right click: made on the spot, like every other menu of the app.
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        menu.addItem(withTitle: "Mostrar no Finder", action: #selector(revealChosen), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Copiar o caminho", action: #selector(copyChosen), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("Mostrar no Finder", "Show in Finder"), action: #selector(revealChosen), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("Copiar o caminho", "Copy the path"), action: #selector(copyChosen), keyEquivalent: "").target = self
         return menu
     }
 
